@@ -63,7 +63,10 @@ class _HomeStoriesState extends State<HomeStories> {
       }
       if (!mounted) return;
       setState(() {
-        _stories = list;
+        _stories = list
+            .whereType<Map<String, dynamic>>()
+            .where((s) => normalizeMediaUrl('${s['image_url'] ?? ''}').isNotEmpty)
+            .toList();
         _viewed
           ..clear()
           ..addAll(viewed);
@@ -151,7 +154,8 @@ class _HomeStoriesState extends State<HomeStories> {
     final s = _stories[index];
     final img = normalizeMediaUrl('${s['image_url'] ?? ''}');
     final viewed = _viewed[index] == true;
-    final caption = _caption('${s['title'] ?? 'Заголовок'}');
+    final rawTitle = '${s['title'] ?? ''}'.trim();
+    final caption = rawTitle.isEmpty ? '' : _caption(rawTitle);
 
     return GestureDetector(
       onTap: () => _openAt(index),
@@ -181,8 +185,9 @@ class _HomeStoriesState extends State<HomeStories> {
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              caption,
+            if (caption.isNotEmpty)
+              Text(
+                caption,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

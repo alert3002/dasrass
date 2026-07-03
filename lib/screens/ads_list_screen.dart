@@ -169,6 +169,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
       final q = Map<String, String>.from(_filters);
       q.removeWhere((k, v) => v.trim().isEmpty);
       q.putIfAbsent('limit', () => (_categoryMode || _isSearchMode) ? '$_kCategoryPageSize' : '40');
+      if (!_isAuthorMode) {
+        q['has_image'] = '1';
+      }
       if ((_categoryMode || _isSearchMode) && append) {
         q['offset'] = '${_ads.length}';
       }
@@ -189,6 +192,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
           }
         } else {
           _ads = list;
+        }
+        if (!_isAuthorMode) {
+          _ads = adsWithListingPhotos(_ads);
         }
         _totalCount = total is num ? total.toInt() : list.length;
         if (!append) {

@@ -116,7 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   String _formatDate(dynamic value) {
-    if (value == null || '$value'.isEmpty) return 'Не указана';
+    if (value == null || '$value'.isEmpty) return '';
     try {
       final s = '$value';
       final d = DateTime.tryParse(s);
@@ -593,24 +593,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           )
         else ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _readOnlyField(
-                      'ФИО',
-                      _fullNameFromMap(p).isEmpty ? 'Не указано' : _fullNameFromMap(p),
-                      onBg,
-                      muted,
+              if (_fullNameFromMap(p).isNotEmpty) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _readOnlyField('ФИО', _fullNameFromMap(p), onBg, muted),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _readOnlyField('Дата рождения', _formatDate(p['date_of_birth']), onBg, muted),
-                  ),
-                ],
-              ),
-          const SizedBox(height: 8),
+                    if (_formatDate(p['date_of_birth']).isNotEmpty) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _readOnlyField(
+                          'Дата рождения',
+                          _formatDate(p['date_of_birth']),
+                          onBg,
+                          muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ] else if (_formatDate(p['date_of_birth']).isNotEmpty) ...[
+                _readOnlyField('Дата рождения', _formatDate(p['date_of_birth']), onBg, muted),
+                const SizedBox(height: 8),
+              ],
           Row(
             children: [
               Expanded(

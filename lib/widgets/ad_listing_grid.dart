@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'ad_listing_layout.dart';
 import 'dastrass_ad_listing_card.dart';
+import '../utils/ad_format.dart';
 
 /// Параметры сетки объявлений (2 колонки, как «Рекомендация» на главной).
 class AdListingGridMetrics {
@@ -71,6 +72,7 @@ class AdListingGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final visible = adsWithListingPhotos(ads);
     return LayoutBuilder(
       builder: (context, constraints) {
         final m = AdListingGridMetrics.forWidth(constraints.maxWidth);
@@ -79,9 +81,9 @@ class AdListingGrid extends StatelessWidget {
           shrinkWrap: shrinkWrap,
           physics: physics ?? (shrinkWrap ? const NeverScrollableScrollPhysics() : null),
           gridDelegate: _gridDelegate(m),
-          itemCount: ads.length,
+          itemCount: visible.length,
           itemBuilder: (context, i) => _tile(
-            ad: ads[i],
+            ad: visible[i],
             metrics: m,
             favoritesListMode: favoritesListMode,
             onRemovedFromFavorites: onRemovedFromFavorites,
@@ -118,6 +120,7 @@ class AdListingList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final visible = adsWithListingPhotos(ads);
     return LayoutBuilder(
       builder: (context, constraints) {
         final m = AdListingGridMetrics.forFullWidth(constraints.maxWidth);
@@ -125,10 +128,10 @@ class AdListingList extends StatelessWidget {
           padding: padding,
           shrinkWrap: shrinkWrap,
           physics: physics ?? (shrinkWrap ? const NeverScrollableScrollPhysics() : null),
-          itemCount: ads.length,
+          itemCount: visible.length,
           separatorBuilder: (_, __) => SizedBox(height: m.gap),
           itemBuilder: (context, i) => _tile(
-            ad: ads[i],
+            ad: visible[i],
             metrics: m,
             favoritesListMode: favoritesListMode,
             onRemovedFromFavorites: onRemovedFromFavorites,
@@ -157,6 +160,7 @@ class AdListingSliverGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final visible = adsWithListingPhotos(ads);
     return SliverPadding(
       padding: padding,
       sliver: SliverLayoutBuilder(
@@ -165,8 +169,8 @@ class AdListingSliverGrid extends StatelessWidget {
           return SliverGrid(
             gridDelegate: _gridDelegate(m),
             delegate: SliverChildBuilderDelegate(
-              (context, i) => _tile(ad: ads[i], metrics: m),
-              childCount: ads.length,
+              (context, i) => _tile(ad: visible[i], metrics: m),
+              childCount: visible.length,
             ),
           );
         },

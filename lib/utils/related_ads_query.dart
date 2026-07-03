@@ -92,6 +92,7 @@ List<Map<String, String>> buildRelatedAdsQueryLevels(Map<String, dynamic> ad) {
         'brand': brand,
         'model': model,
         'limit': '20',
+        'has_image': '1',
       });
     }
     if (meaningfulBrand) {
@@ -100,6 +101,7 @@ List<Map<String, String>> buildRelatedAdsQueryLevels(Map<String, dynamic> ad) {
         'subcategory': subcategory,
         'brand': brand,
         'limit': '20',
+        'has_image': '1',
       });
     }
     if (model.isNotEmpty) {
@@ -108,20 +110,21 @@ List<Map<String, String>> buildRelatedAdsQueryLevels(Map<String, dynamic> ad) {
         'subcategory': subcategory,
         'model': model,
         'limit': '20',
+        'has_image': '1',
       });
     }
-    push({'category': category, 'subcategory': subcategory, 'limit': '20'});
+    push({'category': category, 'subcategory': subcategory, 'limit': '20', 'has_image': '1'});
   }
 
   if (subSlugs.isEmpty && meaningfulBrand) {
     if (model.isNotEmpty) {
-      push({'category': category, 'brand': brand, 'model': model, 'limit': '20'});
+      push({'category': category, 'brand': brand, 'model': model, 'limit': '20', 'has_image': '1'});
     }
-    push({'category': category, 'brand': brand, 'limit': '20'});
+    push({'category': category, 'brand': brand, 'limit': '20', 'has_image': '1'});
   }
 
   if (!transport && subSlugs.isEmpty) {
-    push({'category': category, 'limit': '20'});
+    push({'category': category, 'limit': '20', 'has_image': '1'});
   }
 
   return levels;

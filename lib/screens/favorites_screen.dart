@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/favorites_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/ad_format.dart';
 import '../utils/network_error_message.dart';
 import '../widgets/compare_tab_panel.dart';
 import '../widgets/fav_list_row.dart';
@@ -59,7 +60,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> with SingleTickerProv
       final list = await FavoritesService.loadList();
       if (!mounted) return;
       setState(() {
-        _items = list;
+        _items = adsWithListingPhotos(list);
         _loading = false;
       });
     } catch (e) {

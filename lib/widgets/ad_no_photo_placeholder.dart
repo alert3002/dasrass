@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'progressive_network_image.dart';
 
-/// Нейтральная заглушка для объявлений без фото (не шаблон/placeholder для ревью).
+/// Нейтральный фон для объявлений без фото (без иконки-камеры).
 class AdNoPhotoPlaceholder extends StatelessWidget {
   const AdNoPhotoPlaceholder({
     super.key,
@@ -23,19 +23,10 @@ class AdNoPhotoPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final bg = dark ? const Color(0xFF1C2433) : const Color(0xFFE9EDF3);
-    final iconColor = dark ? const Color(0xFF7C8AA5) : const Color(0xFF8B97AB);
-
-    return Container(
+    return ImageLoadingPlaceholder(
       width: width,
       height: height,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        color: bg,
-      ),
-      child: Icon(Icons.photo_camera_outlined, size: 32, color: iconColor),
+      borderRadius: borderRadius,
     );
   }
 }

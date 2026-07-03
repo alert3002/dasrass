@@ -150,6 +150,7 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
           for (final row in data['results'] as List? ?? []) {
             final m = Map<String, dynamic>.from(row as Map);
             if (!isSimilarAdCandidate(ad, m, strictBrand: strictBrand)) continue;
+            if (!adHasListingPhoto(m)) continue;
             final id = int.tryParse('${m['id']}') ?? 0;
             if (id > 0) picked[id] = m;
           }
@@ -161,7 +162,7 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     await runPass(strictBrand: true);
     if (picked.length < 4) await runPass(strictBrand: false);
     if (!mounted) return;
-    final related = picked.values.take(4).toList();
+    final related = adsWithListingPhotos(picked.values).take(4).toList();
     setState(() => _related = related);
     AdImagePrefetch.prefetchFromAds(related);
   }
@@ -456,10 +457,7 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     final videoSlideIndex = hasVideo ? images.length : -1;
 
     if (slideCount == 0) {
-      return const AspectRatio(
-        aspectRatio: 4 / 3,
-        child: AdNoPhotoPlaceholder.expand(),
-      );
+      return const SizedBox.shrink();
     }
 
     final title = '${ad['title'] ?? ''}';

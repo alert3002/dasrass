@@ -73,7 +73,7 @@ class _DastrassBootstrapState extends State<DastrassBootstrap> {
         api.homeSlides(),
         api.localitiesFlat(),
         api.tariffs(),
-        api.ads({'limit': '10', 'shuffle': '1'}),
+        api.ads({'limit': '10', 'has_image': '1'}),
         ReelsFeedCache.instance.warmup(),
       ]).timeout(const Duration(seconds: 8));
     } catch (_) {

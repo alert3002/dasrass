@@ -62,3 +62,16 @@ String resolveAdImageUrl(Map<String, dynamic> ad) {
   }
   return '';
 }
+
+/// Объявление с фото для ленты и карточек (App Store 2.1(a)).
+bool adHasListingPhoto(Map<String, dynamic> ad) => resolveAdImageUrl(ad).isNotEmpty;
+
+List<Map<String, dynamic>> adsWithListingPhotos(Iterable<dynamic> ads) {
+  final out = <Map<String, dynamic>>[];
+  for (final item in ads) {
+    if (item is! Map) continue;
+    final m = Map<String, dynamic>.from(item);
+    if (adHasListingPhoto(m)) out.add(m);
+  }
+  return out;
+}

@@ -204,7 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     final ads = await _safe<Map<String, dynamic>>(
       () => api.ads({
-        'limit': '$_kAdsPageSize',
+        'limit': '20',
         'has_image': '1',
       }),
       <String, dynamic>{'results': <dynamic>[], 'total_count': 0},
@@ -213,7 +213,8 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       onSuccess: () => successfulCalls++,
     );
-    final results = (ads['results'] as List<dynamic>?) ?? [];
+    final rawResults = (ads['results'] as List<dynamic>?) ?? [];
+    final results = adsWithListingPhotos(rawResults);
     final total = int.tryParse('${ads['total_count']}') ?? results.length;
     if (mounted) {
       setState(() {
@@ -242,11 +243,11 @@ class _HomeScreenState extends State<HomeScreen> {
           .where((id) => id.isNotEmpty)
           .join(',');
       final ads = await DastrassApi.instance.ads({
-        'limit': '$_kAdsPageSize',
+        'limit': '20',
         'has_image': '1',
         if (exclude.isNotEmpty) 'exclude': exclude,
       });
-      final results = (ads['results'] as List<dynamic>?) ?? [];
+      final results = adsWithListingPhotos((ads['results'] as List<dynamic>?) ?? []);
       if (!mounted) return;
       setState(() {
         final seen = _displayedAds.map((a) => '${(a as Map)['id']}').toSet();
