@@ -300,7 +300,13 @@ class _CompareScreenState extends State<CompareScreen> {
         final label = shortLocalityLabel('${ad['location'] ?? ''}');
         return label.isEmpty ? '—' : label;
       }),
-    ];
+    ].where((row) {
+      bool empty(String v) {
+        final s = v.trim();
+        return s.isEmpty || s == '—' || s == '-' || s == '–';
+      }
+      return items.any((ad) => !empty(row.get(ad)));
+    }).toList();
 
     return Container(
       decoration: BoxDecoration(

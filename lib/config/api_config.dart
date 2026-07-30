@@ -54,7 +54,10 @@ class ApiConfig {
     return raw;
   }
 
-  /// Ссылка на объявление в вебе (шер дар Reels). По умолчанию: https://dasrass.com
+  /// Ссылка на сайт (шер). Ҳамеша веб, на API.
+  /// По умолчанию: https://dasrass.com
+  static const String productionWebOrigin = 'https://dasrass.com';
+
   static const String _webOriginFromEnvironment = String.fromEnvironment(
     'WEB_ORIGIN',
     defaultValue: '',
@@ -65,8 +68,12 @@ class ApiConfig {
     if (fromEnv.isNotEmpty) {
       return fromEnv.replaceAll(RegExp(r'/+$'), '');
     }
-    final b = base.replaceAll(RegExp(r'/+$'), '');
-    if (b.endsWith('/api')) return b.substring(0, b.length - 4);
-    return 'https://dasrass.com';
+    return productionWebOrigin;
+  }
+
+  /// Публичная ссылка объявления: https://dasrass.com/ads/{id}
+  static String adShareUrl(Object? id) {
+    final adId = '$id'.trim();
+    return '$publicSiteOrigin/ads/$adId';
   }
 }

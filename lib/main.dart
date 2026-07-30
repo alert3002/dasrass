@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'app_bootstrap.dart';
 import 'theme/app_theme.dart';
+import 'theme/system_ui_style.dart';
 import 'theme/theme_controller.dart';
 
 Future<void> _loadFontsInBackground() async {
@@ -15,6 +17,15 @@ Future<void> _loadFontsInBackground() async {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Edge-to-edge: як inset (SafeArea / футер), бе отступи дукарата дар баъзе телефонҳо.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Пеш аз UI — статус/навбар бо ранги приложение.
+  final platformDark =
+      WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+  SystemChrome.setSystemUIOverlayStyle(
+    dastrassSystemUiOverlayStyle(isDark: platformDark),
+  );
   unawaited(_loadFontsInBackground());
   runApp(const DastrassBootstrap());
 }

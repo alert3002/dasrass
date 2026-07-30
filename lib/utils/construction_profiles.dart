@@ -1,4 +1,4 @@
-// «Строительство» — мисли constructionProfiles.js
+// «Строительство» + все подкатегории: Город+Цена; без характеристик; описание свободное.
 
 String _norm(String? slug) => (slug ?? '').trim().toLowerCase();
 

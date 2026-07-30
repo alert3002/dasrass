@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/ad_publish_service.dart';
 import '../services/auth_service.dart';
 import '../services/dastrass_api.dart';
 import '../theme/app_theme.dart';
@@ -21,6 +22,7 @@ import '../utils/network_error_message.dart';
 import '../utils/passenger_car.dart';
 import '../widgets/add_ad_category_tile.dart';
 import '../widgets/dastrass_mobile_tab_bar.dart';
+import '../widgets/local_video_gallery_sheet.dart';
 
 // --- Дарахти зердастаҳо, мисли [frontend/src/utils/categoryTree.js] ---
 
@@ -116,7 +118,6 @@ class _AddAdScreenState extends State<AddAdScreen> {
   List<dynamic> _tariffs = [];
   List<Map<String, dynamic>> _localities = [];
   bool _loading = true;
-  bool _saving = false;
   String? _loadError;
 
   String? _categorySlug;
@@ -135,15 +136,25 @@ class _AddAdScreenState extends State<AddAdScreen> {
 
   static final ImagePicker _imagePicker = ImagePicker();
   LocalVideoPreviewHandle? _videoPreview;
-  /// 0..1 ҳангоми ирсоли `createAd` (Dio `onSendProgress`).
-  double? _uploadFraction;
+  /// 0..1 ҳангоми хондани видео аз галерея (пеш аз превью).
+  double? _videoImportProgress;
 
   int get _photoSlotsLeft => 10 - _photos.length;
+  bool get _saving => AdPublishService.instance.isPublishing;
+  double? get _uploadFraction =>
+      _saving ? AdPublishService.instance.progress : null;
+  bool get _videoBusy =>
+      _videoImportProgress != null || (_saving && _video != null);
 
   @override
   void initState() {
     super.initState();
+    AdPublishService.instance.addListener(_onPublishChanged);
     _bootstrap();
+  }
+
+  void _onPublishChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _bootstrap() async {
@@ -202,6 +213,7 @@ class _AddAdScreenState extends State<AddAdScreen> {
 
   @override
   void dispose() {
+    AdPublishService.instance.removeListener(_onPublishChanged);
     unawaited(LocalVideoPreviewHandle.close(_videoPreview));
     _videoPreview = null;
     _titleCtrl.dispose();
@@ -223,28 +235,64 @@ class _AddAdScreenState extends State<AddAdScreen> {
     });
   }
 
-  Widget _buildUploadProgress(Color onBg, Color muted) {
-    if (!_saving || _uploadFraction == null) return const SizedBox.shrink();
-    final pct = (_uploadFraction! * 100).clamp(0, 100).toStringAsFixed(0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Загрузка: $pct%',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: onBg),
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            minHeight: 8,
-            value: _uploadFraction!.clamp(0.0, 1.0),
-            backgroundColor: muted.withValues(alpha: 0.25),
-            color: AppColors.primary,
+  Widget _buildVideoPercentOverlay({
+    required String label,
+    required double fraction,
+  }) {
+    final pct = (fraction * 100).clamp(0, 100).round();
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.55),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 52,
+                height: 52,
+                child: CircularProgressIndicator(
+                  value: fraction.clamp(0.02, 1.0),
+                  strokeWidth: 4,
+                  color: Colors.white,
+                  backgroundColor: Colors.white24,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '$label $pct%',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
+  }
+
+  Future<Uint8List> _readStreamWithProgress(
+    Stream<List<int>> stream, {
+    int? totalBytes,
+  }) async {
+    final out = BytesBuilder(copy: false);
+    var loaded = 0;
+    final total = (totalBytes != null && totalBytes > 0) ? totalBytes : null;
+    if (mounted) setState(() => _videoImportProgress = 0.02);
+    await for (final chunk in stream) {
+      out.add(chunk);
+      loaded += chunk.length;
+      if (!mounted) continue;
+      setState(() {
+        _videoImportProgress = total != null
+            ? (loaded / total).clamp(0.0, 1.0)
+            : (0.05 + (loaded / (loaded + 8 * 1024 * 1024)).clamp(0.0, 0.9));
+      });
+    }
+    if (mounted) setState(() => _videoImportProgress = 1);
+    return out.takeBytes();
   }
 
   void _clearDynamicValues() {
@@ -382,28 +430,68 @@ class _AddAdScreenState extends State<AddAdScreen> {
   }
 
   Future<void> _pickVideoGallery() async {
+    // Галереяи дохилӣ (photo_manager) — мисли галерея, бе popup-и «Подготовка…»
+    // ва бе DocumentsUI (папкаҳо).
     try {
-      final x = await _imagePicker.pickVideo(source: ImageSource.gallery);
-      if (!mounted || x == null) return;
-      final b = await x.readAsBytes();
-      if (b.isEmpty) return;
+      final asset = await showLocalVideoGallerySheet(context);
+      if (!mounted || asset == null) return;
+
+      setState(() => _videoImportProgress = 0.02);
+      final file = await asset.file;
       if (!mounted) return;
+      if (file == null) {
+        setState(() => _videoImportProgress = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось открыть видео.')),
+        );
+        return;
+      }
+
+      final x = XFile(file.path);
+      final total = await x.length();
       const maxB = 200 * 1024 * 1024;
-      if (b.length > maxB) {
+      if (total > maxB) {
+        setState(() => _videoImportProgress = null);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Видео не больше 200 МБ.')),
         );
         return;
       }
-      final name = x.name.isNotEmpty ? x.name : 'video.mp4';
+
+      final b = await _readStreamWithProgress(
+        x.openRead(),
+        totalBytes: total > 0 ? total : null,
+      );
+      if (b.isEmpty) {
+        if (mounted) setState(() => _videoImportProgress = null);
+        return;
+      }
+      if (!mounted) return;
+      if (b.length > maxB) {
+        setState(() => _videoImportProgress = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Видео не больше 200 МБ.')),
+        );
+        return;
+      }
+
+      final title = asset.title?.trim();
+      final name = (title != null && title.isNotEmpty)
+          ? title
+          : (x.name.isNotEmpty ? x.name : 'video.mp4');
       setState(() {
         _video = (filename: name, bytes: b);
+        _videoImportProgress = 1;
       });
       await _refreshVideoPreview();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Видео: ${friendlyErrorMessage(e)}')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Видео: ${friendlyErrorMessage(e)}')),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _videoImportProgress = null);
     }
   }
 
@@ -465,68 +553,47 @@ class _AddAdScreenState extends State<AddAdScreen> {
       return;
     }
 
-    setState(() {
-      _saving = true;
-      _uploadFraction = 0;
-    });
+    final fields = buildAdCreatePayload(
+      categorySlug: _categorySlug!,
+      subcategorySlug: _leafSubcategorySlug!,
+      subcategoryPath: _subPath,
+      subcategoryRoots: _subRoots,
+      title: _titleCtrl.text.trim(),
+      description: _descCtrl.text.trim(),
+      city: _localityId!,
+      priceType: _priceType,
+      price: _priceCtrl.text.trim(),
+      currency: 'TJS',
+      tariffId: _tariffId.isEmpty ? null : _tariffId,
+      dynamicValues: Map<String, String>.from(_dynamicValues),
+      bodyType: _bodyType,
+    );
+    final photos = _photos
+        .map((e) => (bytes: e.bytes, filename: e.filename))
+        .toList();
+    final video = _video;
     _scrollToUploadProgress();
-    try {
-      final fields = buildAdCreatePayload(
-        categorySlug: _categorySlug!,
-        subcategorySlug: _leafSubcategorySlug!,
-        subcategoryPath: _subPath,
-        subcategoryRoots: _subRoots,
-        title: _titleCtrl.text.trim(),
-        description: _descCtrl.text.trim(),
-        city: _localityId!,
-        priceType: _priceType,
-        price: _priceCtrl.text.trim(),
-        currency: 'TJS',
-        tariffId: _tariffId.isEmpty ? null : _tariffId,
-        dynamicValues: Map<String, String>.from(_dynamicValues),
-        bodyType: _bodyType,
-      );
-      final res = await DastrassApi.instance.createAd(
+    // Upload дар сервиси глобалӣ — ҳатто агар экран dispose шавад, қатъ намешавад.
+    unawaited(
+      AdPublishService.instance.publish(
         fields: fields,
-        photos: _photos.map((e) => (bytes: e.bytes, filename: e.filename)).toList(),
-        video: _video,
-        onSendProgress: (sent, total) {
-          if (total <= 0 || !mounted) return;
-          setState(() => _uploadFraction = sent / total);
-        },
-      );
-      if (!mounted) return;
-      final id = '${res['id'] ?? ''}';
-      if (id.isEmpty) throw ApiException('Нет id в ответе');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ваше объявление будет добавлено.')),
-      );
-      context.go('/profile');
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.code == 'INSUFFICIENT_BALANCE') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
-        context.go('/profile');
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyErrorMessage(e))));
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _uploadFraction = null;
-        });
-      }
-    }
+        photos: photos,
+        video: video,
+      ),
+    );
   }
 
   void _onAddAdSystemBack() {
+    if (_saving) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Дождитесь окончания публикации (${AdPublishService.instance.progressPercent}%)',
+          ),
+        ),
+      );
+      return;
+    }
     if (_categorySlug != null) {
       if (_subPath.isNotEmpty) {
         setState(() {
@@ -728,9 +795,20 @@ class _AddAdScreenState extends State<AddAdScreen> {
   }
 
   Widget _buildCategorySkeletonGrid() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 40),
-      child: Center(child: CircularProgressIndicator()),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: 9,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.82,
+        ),
+        itemBuilder: (_, __) => const AddAdCategoryTileSkeleton(),
+      ),
     );
   }
 
@@ -1373,20 +1451,22 @@ class _AddAdScreenState extends State<AddAdScreen> {
                   Row(
                     children: [
                       OutlinedButton(
-                        onPressed: _saving ? null : _pickVideoGallery,
+                        onPressed: _videoBusy ? null : _pickVideoGallery,
                         child: Text(_video == null ? 'Выбрать видео' : 'Заменить видео'),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          _video?.filename ?? 'MP4, WebM, MOV, M4V, до 200 МБ',
+                          _videoImportProgress != null
+                              ? 'Загрузка ${(_videoImportProgress! * 100).round()}%'
+                              : (_video?.filename ?? 'MP4, WebM, MOV, M4V, до 200 МБ'),
                           style: TextStyle(fontSize: 12, color: muted),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       if (_video != null)
                         IconButton(
-                          onPressed: _saving
+                          onPressed: _videoBusy
                               ? null
                               : () async {
                                   await LocalVideoPreviewHandle.close(_videoPreview);
@@ -1397,68 +1477,114 @@ class _AddAdScreenState extends State<AddAdScreen> {
                         ),
                     ],
                   ),
-                  if (_saving && _video != null && _uploadFraction != null) ...[
-                    const SizedBox(height: 10),
-                    _buildUploadProgress(onBg, muted),
-                  ],
-                  if (_videoPreview != null && _videoPreview!.controller.value.isInitialized) ...[
+                  if (_videoImportProgress != null ||
+                      (_videoPreview != null && _videoPreview!.controller.value.isInitialized)) ...[
                     const SizedBox(height: 12),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: ColoredBox(
                         color: Colors.black,
                         child: AspectRatio(
-                          aspectRatio: _videoPreview!.controller.value.aspectRatio > 0
+                          aspectRatio: _videoPreview != null &&
+                                  _videoPreview!.controller.value.isInitialized &&
+                                  _videoPreview!.controller.value.aspectRatio > 0
                               ? _videoPreview!.controller.value.aspectRatio
                               : 16 / 9,
-                          child: AnimatedBuilder(
-                            animation: _videoPreview!.controller,
-                            builder: (context, _) {
-                              final c = _videoPreview!.controller;
-                              return Stack(
-                                alignment: Alignment.center,
-                                fit: StackFit.expand,
-                                children: [
-                                  FittedBox(
-                                    fit: BoxFit.contain,
-                                    child: SizedBox(
-                                      width: c.value.size.width,
-                                      height: c.value.size.height,
-                                      child: VideoPlayer(c),
-                                    ),
-                                  ),
-                                  Material(
-                                    color: Colors.black26,
-                                    type: MaterialType.transparency,
-                                    child: InkWell(
-                                      onTap: () async {
-                                        if (c.value.isPlaying) {
-                                          await c.pause();
-                                        } else {
-                                          await c.play();
-                                        }
-                                        setState(() {});
-                                      },
-                                      child: Center(
-                                        child: Icon(
-                                          c.value.isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
-                                          size: 56,
-                                          color: Colors.white.withValues(alpha: 0.9),
+                          child: _videoPreview != null && _videoPreview!.controller.value.isInitialized
+                              ? AnimatedBuilder(
+                                  animation: _videoPreview!.controller,
+                                  builder: (context, _) {
+                                    final c = _videoPreview!.controller;
+                                    final uploadPct = _saving ? _uploadFraction : null;
+                                    final importPct = _videoImportProgress;
+                                    return Stack(
+                                      alignment: Alignment.center,
+                                      fit: StackFit.expand,
+                                      children: [
+                                        FittedBox(
+                                          fit: BoxFit.contain,
+                                          child: SizedBox(
+                                            width: c.value.size.width,
+                                            height: c.value.size.height,
+                                            child: VideoPlayer(c),
+                                          ),
                                         ),
+                                        if (importPct == null && uploadPct == null)
+                                          Material(
+                                            color: Colors.black26,
+                                            type: MaterialType.transparency,
+                                            child: InkWell(
+                                              onTap: () async {
+                                                if (c.value.isPlaying) {
+                                                  await c.pause();
+                                                } else {
+                                                  await c.play();
+                                                }
+                                                setState(() {});
+                                              },
+                                              child: Center(
+                                                child: Icon(
+                                                  c.value.isPlaying
+                                                      ? Icons.pause_circle_filled
+                                                      : Icons.play_circle_filled,
+                                                  size: 56,
+                                                  color: Colors.white.withValues(alpha: 0.9),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        if (importPct != null)
+                                          _buildVideoPercentOverlay(
+                                            label: 'Загрузка',
+                                            fraction: importPct,
+                                          ),
+                                        if (uploadPct != null)
+                                          _buildVideoPercentOverlay(
+                                            label: uploadPct >= 0.95 ? 'Сохранение' : 'Загрузка',
+                                            fraction: uploadPct,
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                )
+                              : Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    const ColoredBox(color: Colors.black87),
+                                    if (_videoImportProgress != null)
+                                      _buildVideoPercentOverlay(
+                                        label: 'Загрузка',
+                                        fraction: _videoImportProgress!,
                                       ),
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
+                                  ],
+                                ),
                         ),
                       ),
                     ),
                   ],
-                  if (_saving && _uploadFraction != null) ...[
+                  if (_saving && _video == null && _uploadFraction != null) ...[
                     const SizedBox(height: 12),
-                    _buildUploadProgress(onBg, muted),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          AdPublishService.instance.progressPercent >= 95
+                              ? 'Сохранение… ${AdPublishService.instance.progressPercent}%'
+                              : 'Загрузка: ${AdPublishService.instance.progressPercent}%',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: onBg),
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            minHeight: 8,
+                            value: _uploadFraction!.clamp(0.0, 1.0),
+                            backgroundColor: muted.withValues(alpha: 0.25),
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 24),
                   FilledButton(
@@ -1471,9 +1597,12 @@ class _AddAdScreenState extends State<AddAdScreen> {
                     ),
                     child: _saving
                         ? Text(
-                            _uploadFraction != null
-                                ? 'Загрузка ${(_uploadFraction! * 100).clamp(0, 100).toStringAsFixed(0)}%'
-                                : 'Сохранение...',
+                            () {
+                              final pct = AdPublishService.instance.progressPercent;
+                              return pct >= 95
+                                  ? 'Сохранение $pct%'
+                                  : 'Загрузка $pct%';
+                            }(),
                             style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
                           )
                         : const Text(

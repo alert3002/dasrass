@@ -164,7 +164,7 @@ class _CompareTabPanelState extends State<CompareTabPanel> {
     final profile = _activeCatSlug.isNotEmpty
         ? profileForCategorySlug(_activeCatSlug)
         : CompareProfile.catalog;
-    final rows = getCompareRows(profile);
+    final rows = visibleCompareRows(getCompareRows(profile), _items);
     final catIds = _activeCatSlug.isEmpty
         ? const <int>[]
         : CompareStore.instance.idsFor(_activeCatSlug);

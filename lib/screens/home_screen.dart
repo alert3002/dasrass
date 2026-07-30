@@ -11,12 +11,14 @@ import '../widgets/ad_listing_layout.dart';
 import '../widgets/home_stories.dart';
 
 import '../services/dastrass_api.dart';
+import '../services/listing_refresh_hub.dart';
 import '../theme/app_theme.dart';
 import '../utils/category_icons.dart';
 import '../utils/ad_format.dart';
 import '../utils/network_error_message.dart';
 import '../widgets/dastrass_mobile_tab_bar.dart';
 import '../widgets/progressive_network_image.dart';
+import '../widgets/shimmer_skeleton.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -37,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _showLoadMoreButton = false;
   bool _internetUnavailable = false;
   Timer? _loadFallbackTimer;
+  int _listingsEpoch = ListingRefreshHub.instance.epoch;
 
   String? _activeSearchQ;
   List<dynamic> _searchAds = [];
@@ -49,13 +52,26 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    ListingRefreshHub.instance.addListener(_onListingsChanged);
     _future = _load();
   }
 
   @override
   void dispose() {
+    ListingRefreshHub.instance.removeListener(_onListingsChanged);
     _loadFallbackTimer?.cancel();
     super.dispose();
+  }
+
+  void _onListingsChanged() {
+    final epoch = ListingRefreshHub.instance.epoch;
+    if (!mounted || epoch == _listingsEpoch) return;
+    _listingsEpoch = epoch;
+    setState(() {
+      _future = _load(forceRefresh: true);
+      _displayedAds = [];
+      _adsTotal = 0;
+    });
   }
 
   String _searchQueryFromRoute(BuildContext context) =>
@@ -182,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<_HomeData> _load() async {
+  Future<_HomeData> _load({bool forceRefresh = false}) async {
     final api = DastrassApi.instance;
     var connectivityErrors = 0;
     var successfulCalls = 0;
@@ -195,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onSuccess: () => successfulCalls++,
     );
     final cats = await _safe<List<dynamic>>(
-      () => api.categories(),
+      () => api.categories(forceRefresh: forceRefresh),
       const <dynamic>[],
       onError: (e) {
         if (_isConnectivityError(e)) connectivityErrors++;
@@ -206,7 +222,8 @@ class _HomeScreenState extends State<HomeScreen> {
       () => api.ads({
         'limit': '20',
         'has_image': '1',
-      }),
+        'shuffle': '1',
+      }, forceRefresh: forceRefresh),
       <String, dynamic>{'results': <dynamic>[], 'total_count': 0},
       onError: (e) {
         if (_isConnectivityError(e)) connectivityErrors++;
@@ -245,6 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final ads = await DastrassApi.instance.ads({
         'limit': '20',
         'has_image': '1',
+        'shuffle': '1',
         if (exclude.isNotEmpty) 'exclude': exclude,
       });
       final results = adsWithListingPhotos((ads['results'] as List<dynamic>?) ?? []);
@@ -324,12 +342,7 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             }
             if (!snap.hasData) {
-              // Бе loader — ҳамон фон, таб-бар намоён; маълумот дар фон бор мешавад.
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, kTabScrollBottomPadding),
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: const [SizedBox(height: 8)],
-              );
+              return const HomePageSkeleton();
             }
             final d = snap.data!;
             if (_internetUnavailable &&
@@ -432,12 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildSearchResults(BuildContext context, String searchQ) {
     if (_searchLoading && _searchAds.isEmpty) {
-      return ListView(
-        children: [
-          SizedBox(height: 120),
-          Center(child: CircularProgressIndicator(color: AppColors.primary)),
-        ],
-      );
+      return const AdsGridSkeleton(itemCount: 6);
     }
     if (_searchError != null && _searchAds.isEmpty) {
       return ListView(
@@ -675,6 +683,8 @@ class _SlideBanner extends StatefulWidget {
 }
 
 class _SlideBannerState extends State<_SlideBanner> {
+  /// Пропорция баннера как на телефоне-референсе (~390×178) — без обрезки по бокам.
+  static const double _kMobileAspect = 390 / 178;
   static const double _kRadiusMobile = 16;
   static const double _kRadiusDesktop = 18;
 
@@ -758,7 +768,6 @@ class _SlideBannerState extends State<_SlideBanner> {
     final n = widget.slides.length;
     final w = MediaQuery.sizeOf(context).width;
     final wide = w > 1024;
-    final sliderH = wide ? 450.0 : 178.0;
     final radius = wide ? _kRadiusDesktop : _kRadiusMobile;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final navSize = wide ? 44.0 : 30.0;
@@ -771,6 +780,114 @@ class _SlideBannerState extends State<_SlideBanner> {
     final navBg = dark ? const Color(0xF2131B2E) : const Color(0xE6FFFFFF);
     final navFg = dark ? AppColors.textDark : const Color(0xFF1A1F36);
     final shadowColor = dark ? Colors.black.withValues(alpha: 0.38) : Colors.black.withValues(alpha: 0.06);
+
+    final stack = Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView.builder(
+          controller: _controller,
+          physics: const BouncingScrollPhysics(),
+          dragStartBehavior: DragStartBehavior.down,
+          itemCount: n,
+          onPageChanged: (i) => setState(() => _i = i),
+          itemBuilder: (context, i) {
+            final s = widget.slides[i] as Map<String, dynamic>;
+            final img = normalizeMediaUrl('${s['image_url'] ?? s['image'] ?? ''}');
+            final link = '${s['link_url'] ?? ''}';
+            return _SlideTapLayer(
+              onOpen: () => _openSlide(link),
+              child: img.isNotEmpty
+                  ? ProgressiveNetworkImage(
+                      imageUrl: img,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.center,
+                      placeholder: const ColoredBox(color: AppColors.bgDark),
+                      errorWidget: const ColoredBox(color: AppColors.bgDark),
+                    )
+                  : const ColoredBox(color: AppColors.bgDark),
+            );
+          },
+        ),
+        if (n > 1) ...[
+          if (wide) ...[
+            Positioned(
+              left: navInset,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: _SliderNavCircle(
+                  size: navSize,
+                  icon: Icons.chevron_left_rounded,
+                  iconSize: navIcon,
+                  background: navBg,
+                  foreground: navFg,
+                  shadow: dark ? const Color(0x73000000) : const Color(0x1F000000),
+                  onTap: () => _goRelative(-1),
+                  semanticLabel: 'Предыдущий слайд',
+                ),
+              ),
+            ),
+            Positioned(
+              right: navInset,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: _SliderNavCircle(
+                  size: navSize,
+                  icon: Icons.chevron_right_rounded,
+                  iconSize: navIcon,
+                  background: navBg,
+                  foreground: navFg,
+                  shadow: dark ? const Color(0x73000000) : const Color(0x1F000000),
+                  onTap: () => _goRelative(1),
+                  semanticLabel: 'Следующий слайд',
+                ),
+              ),
+            ),
+          ],
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: dotsBottom,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < n; i++) ...[
+                  if (i > 0) SizedBox(width: dotGap),
+                  Semantics(
+                    selected: i == _i,
+                    label: 'Слайд ${i + 1}',
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () {
+                        _controller.animateToPage(
+                          i,
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOut,
+                        );
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        width: i == _i ? dotActiveW : dotSize,
+                        height: dotSize,
+                        decoration: BoxDecoration(
+                          color: i == _i
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
 
     return Semantics(
       label: 'Слайдер',
@@ -787,115 +904,10 @@ class _SlideBannerState extends State<_SlideBanner> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
-          child: SizedBox(
-            height: sliderH,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                PageView.builder(
-                  controller: _controller,
-                  physics: const BouncingScrollPhysics(),
-                  dragStartBehavior: DragStartBehavior.down,
-                  itemCount: n,
-                  onPageChanged: (i) => setState(() => _i = i),
-                  itemBuilder: (context, i) {
-                    final s = widget.slides[i] as Map<String, dynamic>;
-                    final img = normalizeMediaUrl('${s['image_url'] ?? s['image'] ?? ''}');
-                    final link = '${s['link_url'] ?? ''}';
-                    return _SlideTapLayer(
-                      onOpen: () => _openSlide(link),
-                      child: img.isNotEmpty
-                          ? ProgressiveNetworkImage(
-                              imageUrl: img,
-                              fit: BoxFit.cover,
-                              placeholder: const ColoredBox(color: AppColors.bgDark),
-                              errorWidget: const ColoredBox(color: AppColors.bgDark),
-                            )
-                          : const ColoredBox(color: AppColors.bgDark),
-                    );
-                  },
-                ),
-                if (n > 1) ...[
-                  if (wide) ...[
-                    Positioned(
-                      left: navInset,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _SliderNavCircle(
-                          size: navSize,
-                          icon: Icons.chevron_left_rounded,
-                          iconSize: navIcon,
-                          background: navBg,
-                          foreground: navFg,
-                          shadow: dark ? const Color(0x73000000) : const Color(0x1F000000),
-                          onTap: () => _goRelative(-1),
-                          semanticLabel: 'Предыдущий слайд',
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: navInset,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _SliderNavCircle(
-                          size: navSize,
-                          icon: Icons.chevron_right_rounded,
-                          iconSize: navIcon,
-                          background: navBg,
-                          foreground: navFg,
-                          shadow: dark ? const Color(0x73000000) : const Color(0x1F000000),
-                          onTap: () => _goRelative(1),
-                          semanticLabel: 'Следующий слайд',
-                        ),
-                      ),
-                    ),
-                  ],
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: dotsBottom,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < n; i++) ...[
-                          if (i > 0) SizedBox(width: dotGap),
-                          Semantics(
-                            selected: i == _i,
-                            label: 'Слайд ${i + 1}',
-                            button: true,
-                            child: GestureDetector(
-                              onTap: () {
-                                _controller.animateToPage(
-                                  i,
-                                  duration: const Duration(milliseconds: 280),
-                                  curve: Curves.easeOut,
-                                );
-                              },
-                              behavior: HitTestBehavior.opaque,
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                curve: Curves.easeOut,
-                                width: i == _i ? dotActiveW : dotSize,
-                                height: dotSize,
-                                decoration: BoxDecoration(
-                                  color: i == _i
-                                      ? Colors.white
-                                      : Colors.white.withValues(alpha: 0.45),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          // Телефонҳо: aspect ratio якхел (на height-и қатъӣ) — расм бурида намешавад.
+          child: wide
+              ? SizedBox(height: 450, width: double.infinity, child: stack)
+              : AspectRatio(aspectRatio: _kMobileAspect, child: stack),
         ),
       ),
     );
@@ -1005,9 +1017,8 @@ class _HomeFallbackBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
-      child: SizedBox(
-        height: 178,
-        width: double.infinity,
+      child: AspectRatio(
+        aspectRatio: _SlideBannerState._kMobileAspect,
         child: Stack(
           fit: StackFit.expand,
           children: [

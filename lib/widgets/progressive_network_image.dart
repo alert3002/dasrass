@@ -6,6 +6,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../utils/ad_format.dart';
 import 'ad_no_photo_placeholder.dart';
+import 'shimmer_skeleton.dart';
 
 /// Фоновая загрузка URL в disk-cache (без BuildContext).
 class AdImagePrefetch {
@@ -52,7 +53,7 @@ int _cacheWidthFor(BuildContext context, double? logicalWidth, {int fallback = 3
   return (fallback * dpr).round().clamp(96, 1600);
 }
 
-/// Нейтральный фон пока грузится фото — без спиннера.
+/// Шиммер то дами кушода шудани расм (мисли расми skeleton).
 class ImageLoadingPlaceholder extends StatelessWidget {
   const ImageLoadingPlaceholder({
     super.key,
@@ -69,19 +70,18 @@ class ImageLoadingPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final base = light
-        ? const Color(0xFFE9ECEF)
-        : dark
-            ? const Color(0xFF1A2235)
-            : const Color(0xFFF1F3F5);
+    final r = borderRadius;
+    final radius = r == null
+        ? 0.0
+        : (r.topLeft.x + r.topRight.x + r.bottomLeft.x + r.bottomRight.x) / 4;
 
-    return Container(
+    return SizedBox(
       width: width,
       height: height,
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        color: base,
+      child: ShimmerBox(
+        width: width,
+        height: height,
+        borderRadius: radius,
       ),
     );
   }
@@ -212,7 +212,11 @@ class AdListingImage extends StatelessWidget {
       width: width,
       height: height,
       borderRadius: borderRadius,
-      placeholder: const ImageLoadingPlaceholder(),
+      placeholder: ImageLoadingPlaceholder(
+        width: width,
+        height: height,
+        borderRadius: borderRadius,
+      ),
       errorWidget: const AdNoPhotoPlaceholder.expand(),
     );
   }

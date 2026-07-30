@@ -62,5 +62,10 @@ String normalizePassengerBodyType(String? raw) {
 String resolvePassengerBodyType(Map<String, dynamic> ad) {
   final fromApi = normalizePassengerBodyType('${ad['body_type'] ?? ''}');
   if (fromApi.isNotEmpty) return fromApi;
-  return normalizePassengerBodyType(parseBodyTypeFromDescription('${ad['description'] ?? ''}'));
+  final fromDesc = normalizePassengerBodyType(
+    parseBodyTypeFromDescription('${ad['description'] ?? ''}'),
+  );
+  if (fromDesc.isNotEmpty) return fromDesc;
+  // Legacy WP: kuzov был записан в capacity
+  return normalizePassengerBodyType('${ad['capacity'] ?? ''}');
 }

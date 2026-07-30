@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'dastrass_app_drawer.dart';
 import 'dastrass_home_app_bar.dart';
 import 'drawer_scaffold_scope.dart';
+import 'shell_safe_area.dart';
 class DastrassTabShell extends StatefulWidget {
   const DastrassTabShell({super.key, required this.navigationShell});
 
@@ -38,7 +39,7 @@ class _DastrassTabShellState extends State<DastrassTabShell> {
                 ),
               ),
         body: hideHeader
-            ? SafeArea(bottom: false, child: widget.navigationShell)
+            ? ShellSafeArea(child: widget.navigationShell)
             : widget.navigationShell,
       ),
     );

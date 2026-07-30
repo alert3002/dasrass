@@ -50,25 +50,45 @@ bool isMotoTransportContext(
   );
 }
 
+bool isCommercialTransportSlug(String slug) {
+  final s = _norm(slug);
+  if (s.isEmpty) return false;
+  const hints = [
+    'komercheskiy-transport',
+    'kommercheskiy-transport',
+    'kommerchesk',
+    'komerchesk',
+    'selhoztehika',
+    'selhoztehnika',
+    'selhoz-teh',
+    'selskohoz',
+    'gruzovik',
+    'stroitelnaya-spetstehnika',
+    'spetstehnika',
+    'spec-tehn',
+    'spec_tehn',
+  ];
+  if (hints.any(s.contains)) {
+    if (s.contains('mikroavtobus') || s.contains('motogruz')) return false;
+    if (s.contains('avtobus') && s.contains('mikro')) return false;
+    if (s.contains('zapchast')) return false;
+    return true;
+  }
+  if (s.contains('avtobus') && !s.contains('mikro') && !s.contains('moto')) {
+    return true;
+  }
+  return false;
+}
+
+/// Коммерческий транспорт: Сельхозтехника, Грузовик, Строительная спецтехника, Автобус.
 bool isCommercialTransportContext(
   String? categorySlug,
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
 ]) {
-  if (_norm(categorySlug) != 'transport') return false;
   final slugs = _buildSlugList(categorySlug, subcategorySlug, subcategoryPathSlugs);
-  return slugs.any(
-    (s) =>
-        s.contains('kommerch') ||
-        s.contains('selhoz') ||
-        s.contains('gruzovik') ||
-        s.contains('tyagach') ||
-        s.contains('stroitel') ||
-        s.contains('spec-tehn') ||
-        s.contains('selskohoz') ||
-        (s.contains('avtobus') &&
-            !isMotoTransportContext(categorySlug, subcategorySlug, subcategoryPathSlugs)),
-  );
+  if (slugs.isEmpty) return false;
+  return slugs.any(isCommercialTransportSlug);
 }
 
 bool isPartsAccessoriesContext(
@@ -111,7 +131,6 @@ bool isCityPriceOnlyBoardContext(
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
 ]) {
-  return isCommercialTransportContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
-      isPartsAccessoriesContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
+  return isPartsAccessoriesContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
       isSimpleTransportListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs);
 }

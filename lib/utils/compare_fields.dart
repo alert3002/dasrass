@@ -33,35 +33,50 @@ enum CompareProfile {
   generic,
 }
 
-CompareProfile inferCompareProfile(String? categorySlug, [String? subcategorySlug]) {
+CompareProfile inferCompareProfile(
+  String? categorySlug, [
+  String? subcategorySlug,
+]) {
   final cat = (categorySlug ?? '').trim().toLowerCase();
   final slugs = [
     (subcategorySlug ?? '').trim().toLowerCase(),
     cat,
   ].where((s) => s.isNotEmpty);
   for (final s in slugs) {
-    if (s.contains('nedvizhim') || s.contains('недвижим') || s.contains('novostroy')) {
+    if (s.contains('nedvizhim') ||
+        s.contains('недвижим') ||
+        s.contains('novostroy')) {
       return CompareProfile.realEstate;
     }
   }
   if (isTransportCategory(categorySlug) ||
-      slugs.any((s) => s.contains('transport') || s.contains('legkovoy') || s.contains('gruzovik'))) {
+      slugs.any(
+        (s) =>
+            s.contains('transport') ||
+            s.contains('legkovoy') ||
+            s.contains('gruzovik'),
+      )) {
     return CompareProfile.transport;
   }
-  if (isElectronicsCategory(categorySlug) || isElectronicsAdContext(categorySlug, subcategorySlug)) {
+  if (isElectronicsCategory(categorySlug) ||
+      isElectronicsAdContext(categorySlug, subcategorySlug)) {
     return CompareProfile.electronics;
   }
   if (isHomeCategory(categorySlug)) return CompareProfile.home;
   if (isConstructionCategory(categorySlug)) return CompareProfile.construction;
+  if (isBusinessCategory(categorySlug)) return CompareProfile.construction;
   if (isCatalogPriceOnlyCategory(categorySlug)) return CompareProfile.catalog;
   if (isServicesCategory(categorySlug)) return CompareProfile.services;
   if (isChildrenCategory(categorySlug)) return CompareProfile.children;
   if (isClothingCategory(categorySlug)) return CompareProfile.clothing;
   if (isWorkCategory(categorySlug)) return CompareProfile.work;
-  return isTransportCategory(categorySlug) ? CompareProfile.generic : CompareProfile.catalog;
+  return isTransportCategory(categorySlug)
+      ? CompareProfile.generic
+      : CompareProfile.catalog;
 }
 
-CompareProfile profileForCategorySlug(String? slug) => inferCompareProfile(slug, '');
+CompareProfile profileForCategorySlug(String? slug) =>
+    inferCompareProfile(slug, '');
 
 CompareProfile dominantProfile(List<Map<String, dynamic>> items) {
   if (items.isEmpty) return CompareProfile.transport;
@@ -112,10 +127,7 @@ const _fuelLabels = {
   'petrol': 'Бензин',
   'electric': 'Электро',
 };
-const _transLabels = {
-  'manual': 'Механика',
-  'automatic': 'Автомат',
-};
+const _transLabels = {'manual': 'Механика', 'automatic': 'Автомат'};
 
 String _colorLabelFromCode(String code, {String empty = '—'}) {
   final c = code.trim();
@@ -131,7 +143,10 @@ String _colorLabelForAdDetail(Map<String, dynamic> ad) =>
     _colorLabelFromCode('${ad['color'] ?? ''}', empty: '');
 
 String _parseDesc(Map<String, dynamic> ad, String label) {
-  final re = RegExp('^\\s*${RegExp.escape(label)}\\s*:\\s*(.+)\\s*\$', caseSensitive: false);
+  final re = RegExp(
+    '^\\s*${RegExp.escape(label)}\\s*:\\s*(.+)\\s*\$',
+    caseSensitive: false,
+  );
   for (final line in '${ad['description'] ?? ''}'.split('\n').take(20)) {
     final m = re.firstMatch(line);
     if (m != null) return m.group(1)!.trim();
@@ -167,13 +182,14 @@ String _shortCity(Map<String, dynamic> ad) {
 
 List<CompareRow> getCompareRows(CompareProfile profile) {
   CompareRow price() => CompareRow(
-        'Цена',
-        (ad) => formatAdListingPrice(ad['price'], '${ad['currency'] ?? ''}'),
-      );
+    'Цена',
+    (ad) => formatAdListingPrice(ad['price'], '${ad['currency'] ?? ''}'),
+  );
   CompareRow city() => CompareRow('Город', _shortCity);
 
   switch (profile) {
     case CompareProfile.transport:
+      // Мисли публикация: бе Привод / Растаможен
       return [
         price(),
         city(),
@@ -182,7 +198,10 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
           if (m != null && m.isFinite && m > 0) return 'С пробегом';
           return 'Новый';
         }),
-        CompareRow('Год', (ad) => '${ad['year'] ?? '—'}'),
+        CompareRow('Год', (ad) {
+          final y = '${ad['year'] ?? ''}'.trim();
+          return y.isEmpty ? '—' : y;
+        }),
         CompareRow('Пробег', (ad) {
           final m = num.tryParse('${ad['mileage'] ?? ''}');
           if (m != null && m.isFinite && m > 0) {
@@ -194,13 +213,12 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
           final t = '${ad['transmission'] ?? ''}';
           return _transLabels[t] ?? (t.isEmpty ? '—' : t);
         }),
-        CompareRow('Привод', (_) => '—'),
-        CompareRow('Растаможен', (_) => '—'),
         CompareRow('Объём', (ad) {
           final cap = '${ad['capacity'] ?? ''}'.trim();
           if (cap.isEmpty) return '—';
-          if (RegExp(r'л|см|cc|куб', caseSensitive: false).hasMatch(cap)) return cap;
-          return '—';
+          // Не показывать тип кузова в «Объём» (legacy WP kuzov → capacity)
+          if (normalizePassengerBodyType(cap).isNotEmpty) return '—';
+          return cap;
         }),
         CompareRow('Цвет', _colorLabelForAd),
         CompareRow('Топливо', (ad) {
@@ -227,16 +245,6 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
       return [
         price(),
         city(),
-        CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
-        CompareRow('Тип', (ad) {
-          final t = _parseDesc(ad, 'Тип');
-          if (t != '—') return t;
-          return _parseDesc(ad, 'Тип материала');
-        }),
-        CompareRow('Марка / модель', (ad) {
-          final m = '${ad['model'] ?? ''}'.trim();
-          return m.isEmpty ? '—' : m;
-        }),
       ];
     case CompareProfile.home:
       return [
@@ -252,14 +260,17 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
         CompareRow('Материал', (ad) => _parseDesc(ad, 'Материал')),
       ];
     case CompareProfile.electronics:
+      // Телефон/ноутбук: Память; TV — «—». Бе Тип/Модель.
       return [
         price(),
         city(),
         CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
-        CompareRow('Тип', (ad) => _parseDesc(ad, 'Тип')),
-        CompareRow('Модель', (ad) {
-          final m = '${ad['model'] ?? ''}'.trim();
-          return m.isEmpty ? '—' : m;
+        CompareRow('Память', (ad) {
+          final cap = '${ad['capacity'] ?? ''}'.trim();
+          if (cap.isNotEmpty) return cap;
+          final fromDesc = _parseDesc(ad, 'Память');
+          if (fromDesc != '—') return fromDesc;
+          return _parseDesc(ad, 'Память / SSD');
         }),
         CompareRow('Цвет', _colorLabelForAd),
       ];
@@ -268,23 +279,6 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
       return [
         price(),
         city(),
-        CompareRow('Вид услуги', (ad) {
-          final v = _parseDesc(ad, 'Вид услуги');
-          if (v != '—') return v;
-          final w = _parseDesc(ad, 'Вид работ');
-          if (w != '—') return w;
-          return _parseDesc(ad, 'Тип');
-        }),
-        CompareRow('Опыт', (ad) {
-          final v = _parseDesc(ad, 'Опыт');
-          if (v != '—') return v;
-          return _parseDesc(ad, 'Стаж вождения');
-        }),
-        CompareRow('Регион', (ad) {
-          final v = _parseDesc(ad, 'Регион');
-          if (v != '—') return v;
-          return _parseDesc(ad, 'Регион / зона');
-        }),
       ];
     case CompareProfile.children:
       return [
@@ -292,6 +286,7 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
         city(),
         CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
         CompareRow('Тип', (ad) => _parseDesc(ad, 'Тип')),
+        CompareRow('Цвет', _colorLabelForAd),
       ];
     case CompareProfile.clothing:
       return [
@@ -300,30 +295,25 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
         CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
         CompareRow('Размер', (ad) => _parseDesc(ad, 'Размер')),
         CompareRow('Тип', (ad) => _parseDesc(ad, 'Тип')),
+        CompareRow('Цвет', _colorLabelForAd),
       ];
     case CompareProfile.realEstate:
       return [
         price(),
         city(),
-        CompareRow('Этаж', (_) => '—'),
         CompareRow('Площадь', (ad) {
           final cap = '${ad['capacity'] ?? ''}'.trim();
           if (cap.isEmpty || !RegExp(r'\d').hasMatch(cap)) return '—';
           return cap.contains('м') ? cap : '$cap м²';
         }),
+        CompareRow('Этаж', (ad) {
+          final y = '${ad['year'] ?? ''}'.trim();
+          return y.isEmpty ? '—' : y;
+        }),
         CompareRow('Комнат', (ad) {
           final m = '${ad['model'] ?? ''}'.trim();
           return m.isEmpty ? '—' : m;
         }),
-        CompareRow('Ремонт', (_) => '—'),
-        CompareRow('Санузел', (_) => '—'),
-        CompareRow('Застройка', (_) => '—'),
-        CompareRow('Отопление', (_) => '—'),
-        CompareRow('Животные', (_) => '—'),
-        CompareRow('Предоплата', (_) => '—'),
-        CompareRow('Помещение', (ad) => '${ad['subcategory'] ?? '—'}'),
-        CompareRow('Объект', (ad) => '${ad['brand'] ?? '—'}'),
-        CompareRow('Дом', (_) => '—'),
       ];
     case CompareProfile.generic:
       return [
@@ -331,10 +321,6 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
         city(),
         CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
         CompareRow('Тип', _parseDescType),
-        CompareRow('Модель', (ad) {
-          final m = '${ad['model'] ?? ''}'.trim();
-          return m.isEmpty ? '—' : m;
-        }),
       ];
   }
 }
@@ -342,6 +328,18 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
 bool _isEmptySpecValue(String value) {
   final s = value.trim();
   return s.isEmpty || s == '—' || s == '-' || s == '–';
+}
+
+/// Скрыть строки сравнения, где у всех объявлений «—».
+List<CompareRow> visibleCompareRows(
+  List<CompareRow> rows,
+  List<Map<String, dynamic>> items,
+) {
+  if (rows.isEmpty) return rows;
+  if (items.isEmpty) return rows;
+  return rows
+      .where((row) => items.any((ad) => !_isEmptySpecValue(row.get(ad))))
+      .toList();
 }
 
 List<CompareRow> _passengerCarDetailRows() {
@@ -375,7 +373,10 @@ List<CompareRow> _passengerCarDetailRows() {
 
 String _parseVehicleTypeFromDescription(String? description) {
   for (final line in (description ?? '').split('\n').take(12)) {
-    final m = RegExp(r'^\s*Тип\s*:\s*(.+)\s*$', caseSensitive: false).firstMatch(line);
+    final m = RegExp(
+      r'^\s*Тип\s*:\s*(.+)\s*$',
+      caseSensitive: false,
+    ).firstMatch(line);
     if (m != null) return m.group(1)!.trim();
   }
   return '';
@@ -412,7 +413,10 @@ List<CompareRow> _commercialVehicleDetailRows() {
 }
 
 String _parseSpecLine(Map<String, dynamic> ad, String label) {
-  final re = RegExp('^\\s*${RegExp.escape(label)}\\s*:\\s*(.+)\\s*\$', caseSensitive: false);
+  final re = RegExp(
+    '^\\s*${RegExp.escape(label)}\\s*:\\s*(.+)\\s*\$',
+    caseSensitive: false,
+  );
   for (final line in '${ad['description'] ?? ''}'.split('\n').take(16)) {
     final m = re.firstMatch(line);
     if (m != null) return m.group(1)!.trim();
@@ -438,7 +442,6 @@ List<CompareRow> _laptopDetailRows() => _phoneDetailRows();
 List<CompareRow> _electronicsConditionDetailRows() {
   return [
     CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние')),
-    CompareRow('Тип', (ad) => _parseSpecLine(ad, 'Тип')),
     CompareRow('Модель', (ad) => '${ad['model'] ?? ''}'.trim()),
     CompareRow('Цвет', _colorLabelForAdDetail),
   ];
@@ -465,8 +468,17 @@ List<CompareRow> _servicesDetailRows(String cat, String sub) {
 }
 
 List<CompareRow> _constructionDetailRows() {
-  const labels = ['Состояние', 'Тип материала', 'Тип', 'Объём / количество', 'Марка / модель'];
-  return [for (final label in labels) CompareRow(label, (ad) => _parseSpecLine(ad, label))];
+  const labels = [
+    'Состояние',
+    'Тип материала',
+    'Тип',
+    'Объём / количество',
+    'Марка / модель',
+  ];
+  return [
+    for (final label in labels)
+      CompareRow(label, (ad) => _parseSpecLine(ad, label)),
+  ];
 }
 
 List<CompareRow> _catalogDetailRows() {
@@ -489,7 +501,14 @@ List<CompareRow> _catalogDetailRows() {
     'Дата',
     'Вид / порода',
   ];
-  return [for (final label in labels) CompareRow(label, (ad) => _parseSpecLine(ad, label))];
+  return [
+    for (final label in labels)
+      CompareRow(label, (ad) => _parseSpecLine(ad, label)),
+  ];
+}
+
+List<CompareRow> _hobbyDetailRows() {
+  return [CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние'))];
 }
 
 List<CompareRow> _homeDetailRows() {
@@ -625,9 +644,13 @@ List<({String label, String value})> getAdDetailSpecs(Map<String, dynamic> ad) {
       rows = _electronicsConditionDetailRows();
     }
   } else if (isServicesPriceOnlyContext(cat, sub)) {
-    rows = _servicesDetailRows(cat, sub);
+    rows = const <CompareRow>[];
   } else if (isConstructionAdContext(cat, sub)) {
-    rows = _constructionDetailRows();
+    rows = const <CompareRow>[];
+  } else if (isBusinessCategory(cat)) {
+    rows = const <CompareRow>[];
+  } else if (isHobbyCategory(cat)) {
+    rows = _hobbyDetailRows();
   } else if (isCatalogAdContext(cat, sub)) {
     rows = _catalogDetailRows();
   } else if (isHomeAdContext(cat, sub)) {
@@ -645,9 +668,9 @@ List<({String label, String value})> getAdDetailSpecs(Map<String, dynamic> ad) {
   } else if (isMotoTransportContext(cat, sub)) {
     rows = _motoVehicleDetailRows();
   } else {
-    rows = getCompareRows(inferCompareProfile(cat, sub))
-        .where((row) => row.label != 'Цена' && row.label != 'Город')
-        .toList();
+    rows = getCompareRows(
+      inferCompareProfile(cat, sub),
+    ).where((row) => row.label != 'Цена' && row.label != 'Город').toList();
   }
 
   return rows

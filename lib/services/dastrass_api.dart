@@ -31,9 +31,7 @@ class DastrassApi {
   final Map<String, ({int ts, dynamic data})> _jsonCacheMem = {};
 
   Map<String, String> _headers({bool jsonBody = false}) {
-    final h = <String, String>{
-      'Accept': 'application/json',
-    };
+    final h = <String, String>{'Accept': 'application/json'};
     if (jsonBody) h['Content-Type'] = 'application/json';
     final t = AuthService.instance.token;
     if (t != null && t.isNotEmpty) {
@@ -71,12 +69,14 @@ class DastrassApi {
     } on FormatException catch (_) {
       final t = raw.trimLeft();
       final oneLine = raw.replaceAll(RegExp(r'\s+'), ' ');
-      final head = oneLine.length > 220 ? '${oneLine.substring(0, 220)}…' : oneLine;
+      final head = oneLine.length > 220
+          ? '${oneLine.substring(0, 220)}…'
+          : oneLine;
       if (t.startsWith('<!DOCTYPE') || t.startsWith('<html')) {
         final cf = raw.contains('cdn-cgi') || raw.contains('cloudflare');
         final cfHint = cf && res.statusCode == 504
             ? ' Похоже, запрос ушёл на api.dastrass.com через Cloudflare (таймаут). '
-                'Для локального Django в debug не задавайте API_BASE или укажите http://127.0.0.1:8000/api.'
+                  'Для локального Django в debug не задавайте API_BASE или укажите http://127.0.0.1:8000/api.'
             : '';
         throw ApiException(
           'Сервер вернул HTML (${res.statusCode}), а не JSON.$cfHint '
@@ -86,7 +86,10 @@ class DastrassApi {
           res.statusCode,
         );
       }
-      throw ApiException('Ответ не JSON (${res.statusCode}): $head', res.statusCode);
+      throw ApiException(
+        'Ответ не JSON (${res.statusCode}): $head',
+        res.statusCode,
+      );
     }
     if (res.statusCode >= 200 && res.statusCode < 300) {
       if (data is Map) {
@@ -223,18 +226,109 @@ class DastrassApi {
     }
   }
 
+  Future<List<dynamic>> _loadListNetworkFirst({
+    required String name,
+    required Future<List<dynamic>> Function() fetch,
+  }) async {
+    try {
+      final fresh = await fetch();
+      await _writeListCache(name, fresh);
+      return fresh;
+    } catch (_) {
+      final mem = _listCacheMem[name];
+      if (mem != null) return List<dynamic>.from(mem.data);
+      final disk = await _readListCache(name);
+      if (disk != null) {
+        _listCacheMem[name] = (
+          ts: disk.ts,
+          data: List<dynamic>.from(disk.data),
+        );
+        return List<dynamic>.from(disk.data);
+      }
+      rethrow;
+    }
+  }
+
+  Future<T> _loadJsonNetworkFirst<T>({
+    required String name,
+    required Future<T> Function() fetch,
+  }) async {
+    try {
+      final fresh = await fetch();
+      await _writeJsonCache(name, fresh);
+      return fresh;
+    } catch (_) {
+      final mem = _jsonCacheMem[name];
+      if (mem != null) return mem.data as T;
+      final disk = await _readJsonCache(name);
+      if (disk != null) {
+        _jsonCacheMem[name] = (ts: disk.ts, data: disk.data);
+        return disk.data as T;
+      }
+      rethrow;
+    }
+  }
+
   String _queryCacheSuffix(Map<String, String> query) {
     final entries = query.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     return entries.map((e) => '${e.key}=${e.value}').join('&');
   }
 
+  bool _isListingCacheName(String name) {
+    return name == 'categories' ||
+        name.startsWith('ads_') ||
+        name.startsWith('filter_options_');
+  }
+
+  /// Пас аз нашр/таҳрири эълон — кэши рӯйхатҳоро тоза мекунад то эълони нав фавран пайдо шавад.
+  Future<void> invalidateListingCaches() async {
+    final memListKeys = _listCacheMem.keys
+        .where(_isListingCacheName)
+        .toList(growable: false);
+    for (final k in memListKeys) {
+      _listCacheMem.remove(k);
+    }
+    final memJsonKeys = _jsonCacheMem.keys
+        .where(_isListingCacheName)
+        .toList(growable: false);
+    for (final k in memJsonKeys) {
+      _jsonCacheMem.remove(k);
+    }
+
+    final p = await SharedPreferences.getInstance();
+    final diskKeys = p
+        .getKeys()
+        .where((k) => k.startsWith(_cachePrefix))
+        .where((k) => _isListingCacheName(k.substring(_cachePrefix.length)))
+        .toList(growable: false);
+    for (final k in diskKeys) {
+      await p.remove(k);
+    }
+  }
+
   // ——— публичные методы (как api.js) ———
 
-  Future<List<dynamic>> categories() async {
+  Future<List<dynamic>> categories({bool forceRefresh = false}) async {
+    if (forceRefresh) {
+      _listCacheMem.remove('categories');
+      final p = await SharedPreferences.getInstance();
+      await p.remove(_cacheKey('categories'));
+      return _loadListNetworkFirst(
+        name: 'categories',
+        fetch: () async {
+          final data = await get('/categories/');
+          if (data is Map && data['results'] is List) {
+            return List<dynamic>.from(data['results'] as List);
+          }
+          return [];
+        },
+      );
+    }
+    // Аз кэш (хона аллакай бор кардааст) — кушодани бахш суст намешавад.
     return _loadListWithCache(
       name: 'categories',
-      ttl: const Duration(hours: 24),
+      ttl: const Duration(hours: 6),
       fetch: () async {
         final data = await get('/categories/');
         if (data is Map && data['results'] is List) {
@@ -243,6 +337,13 @@ class DastrassApi {
         return [];
       },
     );
+  }
+
+  /// Синхронӣ аз RAM — барои фавран нишон додани сарлавҳа/пилҳо.
+  List<dynamic>? peekCachedCategories() {
+    final mem = _listCacheMem['categories'];
+    if (mem == null) return null;
+    return List<dynamic>.from(mem.data);
   }
 
   Map<String, dynamic> _asAdsMap(dynamic data) {
@@ -256,11 +357,7 @@ class DastrassApi {
     final results = map['results'];
     if (results is! List) return map;
     final filtered = BlockedPhonesStore.instance.filterAds(results);
-    return {
-      ...map,
-      'results': filtered,
-      'count': filtered.length,
-    };
+    return {...map, 'results': filtered, 'count': filtered.length};
   }
 
   String _adsShufflePoolKey(Map<String, String> query) {
@@ -290,7 +387,9 @@ class DastrassApi {
     Map<String, dynamic> map,
     Map<String, String> query,
   ) {
-    var results = shuffleList(List<dynamic>.from((map['results'] as List?) ?? []));
+    var results = shuffleList(
+      List<dynamic>.from((map['results'] as List?) ?? []),
+    );
     final excludeRaw = (query['exclude'] ?? '').trim();
     if (excludeRaw.isNotEmpty) {
       final exclude = excludeRaw
@@ -298,12 +397,10 @@ class DastrassApi {
           .map((s) => s.trim())
           .where((s) => s.isNotEmpty)
           .toSet();
-      results = results
-          .where((a) {
-            final id = '${(a as Map)['id'] ?? ''}';
-            return id.isNotEmpty && !exclude.contains(id);
-          })
-          .toList();
+      results = results.where((a) {
+        final id = '${(a as Map)['id'] ?? ''}';
+        return id.isNotEmpty && !exclude.contains(id);
+      }).toList();
       final limit = int.tryParse(query['limit'] ?? '20') ?? 20;
       if (results.length > limit) {
         results = results.take(limit).toList();
@@ -332,15 +429,29 @@ class DastrassApi {
     }
   }
 
-  Future<Map<String, dynamic>> ads(Map<String, String> query) async {
-    final clean = Map<String, String>.from(query)..removeWhere((k, v) => v.trim().isEmpty);
+  Future<Map<String, dynamic>> ads(
+    Map<String, String> query, {
+    bool forceRefresh = false,
+  }) async {
+    final clean = Map<String, String>.from(query)
+      ..removeWhere((k, v) => v.trim().isEmpty);
     if (clean['shuffle'] == '1') {
+      if (forceRefresh) {
+        final poolKey = _adsShufflePoolKey(clean);
+        _jsonCacheMem.remove(poolKey);
+        final p = await SharedPreferences.getInstance();
+        await p.remove(_cacheKey(poolKey));
+      }
       return _adsShuffled(clean);
     }
     final key = 'ads_${_queryCacheSuffix(clean)}';
-    return _loadJsonWithCache<Map<String, dynamic>>(
+    if (forceRefresh) {
+      _jsonCacheMem.remove(key);
+      final p = await SharedPreferences.getInstance();
+      await p.remove(_cacheKey(key));
+    }
+    return _loadJsonNetworkFirst<Map<String, dynamic>>(
       name: key,
-      ttl: const Duration(minutes: 15),
       fetch: () async => _withModeration(_asAdsMap(await get('/ads/', clean))),
     );
   }
@@ -382,12 +493,12 @@ class DastrassApi {
   }) async {
     final q = <String, String>{};
     if (category != null && category.isNotEmpty) q['category'] = category;
-    if (subcategory != null && subcategory.isNotEmpty) q['subcategory'] = subcategory;
+    if (subcategory != null && subcategory.isNotEmpty)
+      q['subcategory'] = subcategory;
     if (brand != null && brand.isNotEmpty) q['brand'] = brand;
     final key = 'filter_options_${_queryCacheSuffix(q)}';
-    return _loadJsonWithCache<Map<String, dynamic>>(
+    return _loadJsonNetworkFirst<Map<String, dynamic>>(
       name: key,
-      ttl: const Duration(hours: 6),
       fetch: () async {
         final data = await get('/filter-options/', q.isEmpty ? null : q);
         if (data is Map<String, dynamic>) return data;
@@ -422,7 +533,9 @@ class DastrassApi {
       name: 'stories',
       ttl: const Duration(minutes: 30),
       fetch: () async {
-        final data = await get('/stories/', {'_': '${DateTime.now().millisecondsSinceEpoch}'});
+        final data = await get('/stories/', {
+          '_': '${DateTime.now().millisecondsSinceEpoch}',
+        });
         if (data is Map && data['results'] is List) {
           return List<dynamic>.from(data['results'] as List);
         }
@@ -490,10 +603,14 @@ class DastrassApi {
     return [];
   }
 
-  Future<List<Map<String, dynamic>>> messageDetail(String conversationId) async {
+  Future<List<Map<String, dynamic>>> messageDetail(
+    String conversationId,
+  ) async {
     final data = await get('/auth/messages/$conversationId/');
     if (data is Map && data['results'] is List) {
-      return (data['results'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      return (data['results'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
     }
     return [];
   }
@@ -616,10 +733,7 @@ class DastrassApi {
     }
     final uri = _uri('/ads/create/');
     final dio = Dio(
-      BaseOptions(
-        headers: _headers(),
-        validateStatus: (s) => (s ?? 600) < 600,
-      ),
+      BaseOptions(headers: _headers(), validateStatus: (s) => (s ?? 600) < 600),
     );
     final form = FormData();
     for (final e in fields.entries) {
@@ -677,16 +791,16 @@ class DastrassApi {
   }) async {
     final uri = _uri('/ads/$id/update/');
     final dio = Dio(
-      BaseOptions(
-        headers: _headers(),
-        validateStatus: (s) => (s ?? 600) < 600,
-      ),
+      BaseOptions(headers: _headers(), validateStatus: (s) => (s ?? 600) < 600),
     );
     final form = FormData();
     for (final e in fields.entries) {
       form.fields.add(MapEntry(e.key, e.value));
     }
-    final res = await dio.post<Map<String, dynamic>>(uri.toString(), data: form);
+    final res = await dio.post<Map<String, dynamic>>(
+      uri.toString(),
+      data: form,
+    );
     final data = res.data;
     final sc = res.statusCode ?? 500;
     if (sc >= 200 && sc < 300) {
@@ -782,11 +896,16 @@ class DastrassApi {
     return [];
   }
 
-  Future<Map<String, dynamic>> uploadProfileAvatar(Uint8List bytes, String filename) async {
+  Future<Map<String, dynamic>> uploadProfileAvatar(
+    Uint8List bytes,
+    String filename,
+  ) async {
     final uri = _uri('/auth/profile-avatar/');
     final req = http.MultipartRequest('POST', uri);
     req.headers.addAll(_headers());
-    req.files.add(http.MultipartFile.fromBytes('avatar', bytes, filename: filename));
+    req.files.add(
+      http.MultipartFile.fromBytes('avatar', bytes, filename: filename),
+    );
     final streamed = await req.send();
     final res = await http.Response.fromStream(streamed);
     final data = _decode(res);
@@ -829,14 +948,19 @@ class DastrassApi {
     return [];
   }
 
-  Future<Map<String, dynamic>> createFilterSubscription(Map<String, String> filters) async {
+  Future<Map<String, dynamic>> createFilterSubscription(
+    Map<String, String> filters,
+  ) async {
     final data = await postJson('/auth/subscriptions/', {'filters': filters});
     if (data is Map<String, dynamic>) return data;
     if (data is Map) return Map<String, dynamic>.from(data);
     throw ApiException('Неверный ответ сервера');
   }
 
-  Future<void> updateFilterSubscription(int id, Map<String, dynamic> patch) async {
+  Future<void> updateFilterSubscription(
+    int id,
+    Map<String, dynamic> patch,
+  ) async {
     final res = await http.patch(
       _uri('/auth/subscriptions/$id/'),
       headers: _headers(jsonBody: true),

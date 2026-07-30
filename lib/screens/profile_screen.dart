@@ -916,13 +916,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
       children: [
         if (_kProfileAdsStatsAndAddEnabled) ...[
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Мои объявления', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: onBg)),
+              Expanded(
+                child: Text(
+                  'Мои объявления',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: onBg),
+                ),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: () => context.go('/add'),
-                icon: const Icon(Icons.add, size: 20),
-                label: const Text('Добавить объявление'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Добавить'),
               ),
             ],
           ),
@@ -937,10 +949,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 Text('У вас ещё нет объявлений.', style: TextStyle(color: onBg)),
                 const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () => context.go('/add'),
-                  icon: const Icon(Icons.add, size: 20),
-                  label: const Text('Добавить объявление'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: () => context.go('/add'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Добавить объявление'),
+                  ),
                 ),
               ],
             ),

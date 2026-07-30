@@ -26,7 +26,7 @@ const kTabScrollBottomPadding = 0.0;
 double mobileTabBarBottomInset(BuildContext context) {
   return kMobileTabBarTopPadding +
       kMobileTabBarBottomGap +
-      MediaQuery.paddingOf(context).bottom +
+      MediaQuery.viewPaddingOf(context).bottom +
       kMobileTabBarHeight;
 }
 
@@ -43,7 +43,7 @@ class DastrassMobileTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     final light = Theme.of(context).brightness == Brightness.light;
     final barBg = light ? const Color(0xFAFFFFFF) : const Color(0xFA0A0F1C);
     final barBorder = light ? const Color(0x38000000) : const Color(0x2EFFFFFF);

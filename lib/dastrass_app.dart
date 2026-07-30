@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'theme/app_theme.dart';
+import 'theme/system_ui_style.dart';
 import 'theme/theme_controller.dart';
 
 class DastrassApp extends StatelessWidget {
@@ -21,6 +23,16 @@ class DastrassApp extends StatelessWidget {
           darkTheme: appDarkTheme,
           themeMode: ThemeController.instance.mode,
           routerConfig: router,
+          builder: (context, child) {
+            final dark = resolveAppIsDark(context);
+            final overlay = dastrassSystemUiOverlayStyle(isDark: dark);
+            // Фавран ба система менависем (Android nav bar + status).
+            SystemChrome.setSystemUIOverlayStyle(overlay);
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
         );
       },
     );

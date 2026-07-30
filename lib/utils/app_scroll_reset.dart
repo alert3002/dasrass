@@ -21,7 +21,15 @@ class AppScrollReset {
   }
 
   void onLocationChanged(String location) {
-    if (_lastLocation == location) return;
+    final nextPath = Uri.tryParse(location)?.path ?? location;
+    final prevPath = _lastLocation == null
+        ? null
+        : (Uri.tryParse(_lastLocation!)?.path ?? _lastLocation);
+    // Танҳо path тағйир ёбад скроллро reset — фильтр/query = ҳамон саҳифа.
+    if (prevPath == nextPath) {
+      _lastLocation = location;
+      return;
+    }
     _lastLocation = location;
     WidgetsBinding.instance.addPostFrameCallback((_) => resetForLocation(location));
   }

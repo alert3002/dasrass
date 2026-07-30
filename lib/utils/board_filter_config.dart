@@ -31,11 +31,14 @@ enum BoardFilterKind {
   year,
   model,
   attr,
+  engineVolume,
+  motoEngineVolume,
   volume,
   body,
   area,
   floor,
   condition,
+  rooms,
   memory,
   size,
 }
@@ -51,6 +54,15 @@ const transmissionLabels = <String, String>{
   'manual': 'Механика',
   'automatic': 'Автомат',
 };
+
+const apartmentRoomFilterOptions = <MapEntry<String, String>>[
+  MapEntry('1', '1-комнат'),
+  MapEntry('2', '2-комнат'),
+  MapEntry('3', '3-комнат'),
+  MapEntry('4', '4-комнат'),
+  MapEntry('5', '5-комнат'),
+  MapEntry('6+', '6 и более'),
+];
 
 const colorLabels = <String, String>{
   'white': 'Белый',
@@ -71,6 +83,37 @@ const colorLabels = <String, String>{
   'grey': 'Мокрый асфальт',
 };
 
+final engineVolumeFilterOptions = <MapEntry<String, String>>[
+  const MapEntry('Электрический', 'Электрический'),
+  for (var tenths = 10; tenths <= 65; tenths++)
+    if (tenths != 11)
+      MapEntry(
+        (tenths / 10).toStringAsFixed(1),
+        '${(tenths / 10).toStringAsFixed(1)} л',
+      ),
+];
+
+const motoEngineVolumeFilterOptions = <MapEntry<String, String>>[
+  MapEntry('moto_under_50', 'До 50 см³'),
+  MapEntry('50', '50 см³'),
+  MapEntry('110', '110 см³'),
+  MapEntry('125', '125 см³'),
+  MapEntry('150', '150 см³'),
+  MapEntry('200', '200 см³'),
+  MapEntry('250', '250 см³'),
+  MapEntry('300', '300 см³'),
+  MapEntry('400', '400 см³'),
+  MapEntry('500', '500 см³'),
+  MapEntry('600', '600 см³'),
+  MapEntry('650', '650 см³'),
+  MapEntry('750', '750 см³'),
+  MapEntry('800', '800 см³'),
+  MapEntry('900', '900 см³'),
+  MapEntry('1000', '1000 см³'),
+  MapEntry('1200', '1200 см³'),
+  MapEntry('moto_over_1200', 'Более 1200 см³'),
+];
+
 void mergeColorLabels(List<Map<String, String>> items) {
   for (final item in items) {
     final code = item['code']?.trim();
@@ -87,12 +130,14 @@ const allBoardFilterKeys = [
   'color',
   'year_min',
   'year_max',
+  'volume',
   'volume_min',
   'volume_max',
   'area_min',
   'area_max',
   'floor_min',
   'floor_max',
+  'rooms',
   'body',
   'brand',
   'model',
@@ -113,60 +158,169 @@ const _vehicleCategorySlugs = {
   'avtomobili-avtodoma-i-mototehnika',
 };
 
-const _partsTopCategorySlugs = {
-  'zapchasti',
-  'oborudovanie-zapchasti-uslugi',
-};
+const _partsTopCategorySlugs = {'zapchasti', 'oborudovanie-zapchasti-uslugi'};
 
 const _passengerCarBoardFields = [
-  BoardFilterField(key: 'year_min', label: 'Год от', kind: BoardFilterKind.year),
-  BoardFilterField(key: 'year_max', label: 'Год до', kind: BoardFilterKind.year),
-  BoardFilterField(key: 'volume_min', label: 'Объём от', kind: BoardFilterKind.volume),
-  BoardFilterField(key: 'volume_max', label: 'Объём до', kind: BoardFilterKind.volume),
+  BoardFilterField(
+    key: 'year_min',
+    label: 'Год от',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'year_max',
+    label: 'Год до',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'volume',
+    label: 'Объём',
+    kind: BoardFilterKind.engineVolume,
+  ),
   BoardFilterField(key: 'body', label: 'Кузов', kind: BoardFilterKind.body),
+  BoardFilterField(
+    key: 'transmission',
+    label: 'Коробка передач',
+    kind: BoardFilterKind.transmission,
+  ),
+  BoardFilterField(
+    key: 'fuel',
+    label: 'Вид топлива',
+    kind: BoardFilterKind.fuel,
+  ),
+  BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
 const _motoBoardFields = [
-  BoardFilterField(key: 'year_min', label: 'Год от', kind: BoardFilterKind.year),
-  BoardFilterField(key: 'year_max', label: 'Год до', kind: BoardFilterKind.year),
-  BoardFilterField(key: 'volume_min', label: 'Объём от', kind: BoardFilterKind.volume),
-  BoardFilterField(key: 'volume_max', label: 'Объём до', kind: BoardFilterKind.volume),
+  BoardFilterField(
+    key: 'year_min',
+    label: 'Год от',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'year_max',
+    label: 'Год до',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'volume',
+    label: 'Объём',
+    kind: BoardFilterKind.motoEngineVolume,
+  ),
+];
+
+/// Коммерческий транспорт: Год от/до (+ город и цена в основной строке).
+const _commercialTransportBoardFields = [
+  BoardFilterField(
+    key: 'year_min',
+    label: 'Год от',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'year_max',
+    label: 'Год до',
+    kind: BoardFilterKind.year,
+  ),
 ];
 
 const _vehicleFullFields = [
-  BoardFilterField(key: 'transmission', label: 'Коробка передач', kind: BoardFilterKind.transmission),
-  BoardFilterField(key: 'fuel', label: 'Вид топлива', kind: BoardFilterKind.fuel),
+  BoardFilterField(
+    key: 'transmission',
+    label: 'Коробка передач',
+    kind: BoardFilterKind.transmission,
+  ),
+  BoardFilterField(
+    key: 'fuel',
+    label: 'Вид топлива',
+    kind: BoardFilterKind.fuel,
+  ),
   BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
-  BoardFilterField(key: 'year_min', label: 'Год от', kind: BoardFilterKind.year),
-  BoardFilterField(key: 'year_max', label: 'Год до', kind: BoardFilterKind.year),
+  BoardFilterField(
+    key: 'year_min',
+    label: 'Год от',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'year_max',
+    label: 'Год до',
+    kind: BoardFilterKind.year,
+  ),
 ];
 
 const _realEstateYearFields = [
-  BoardFilterField(key: 'year_min', label: 'Год постройки от', kind: BoardFilterKind.year),
-  BoardFilterField(key: 'year_max', label: 'Год постройки до', kind: BoardFilterKind.year),
+  BoardFilterField(
+    key: 'year_min',
+    label: 'Год постройки от',
+    kind: BoardFilterKind.year,
+  ),
+  BoardFilterField(
+    key: 'year_max',
+    label: 'Год постройки до',
+    kind: BoardFilterKind.year,
+  ),
 ];
 
 const _apartmentBoardFields = [
-  BoardFilterField(key: 'area_min', label: 'Площадь от', kind: BoardFilterKind.area),
-  BoardFilterField(key: 'area_max', label: 'Площадь до', kind: BoardFilterKind.area),
-  BoardFilterField(key: 'floor_min', label: 'Этаж от', kind: BoardFilterKind.floor),
-  BoardFilterField(key: 'floor_max', label: 'Этаж до', kind: BoardFilterKind.floor),
+  BoardFilterField(
+    key: 'area_min',
+    label: 'Площадь от',
+    kind: BoardFilterKind.area,
+  ),
+  BoardFilterField(
+    key: 'area_max',
+    label: 'Площадь до',
+    kind: BoardFilterKind.area,
+  ),
+  BoardFilterField(
+    key: 'floor_min',
+    label: 'Этаж от',
+    kind: BoardFilterKind.floor,
+  ),
+  BoardFilterField(
+    key: 'floor_max',
+    label: 'Этаж до',
+    kind: BoardFilterKind.floor,
+  ),
+  BoardFilterField(
+    key: 'rooms',
+    label: 'Количество комнат',
+    kind: BoardFilterKind.rooms,
+  ),
 ];
 
 const deviceConditionOptions = ['Новый', 'Б/у'];
 
 const phoneBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
-  BoardFilterField(key: 'memory', label: 'Память', kind: BoardFilterKind.memory),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
+  BoardFilterField(
+    key: 'memory',
+    label: 'Память',
+    kind: BoardFilterKind.memory,
+  ),
 ];
 
 const laptopBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
-  BoardFilterField(key: 'memory', label: 'Память', kind: BoardFilterKind.memory),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
+  BoardFilterField(
+    key: 'memory',
+    label: 'Память',
+    kind: BoardFilterKind.memory,
+  ),
 ];
 
 const electronicsConditionBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
 ];
 
 const _phoneFields = [
@@ -195,20 +349,44 @@ const _tabletFields = [
 ];
 
 const _childrenBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
+];
+
+const _hobbyBoardFields = [
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
 ];
 
 const _homeBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
 ];
 
 const _clothingAccessoryBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
 ];
 
+/// «Одежда и вещи» + все подкатегории: Город, Цена, Состояние.
 const _clothingBoardFields = [
-  BoardFilterField(key: 'condition', label: 'Состояние', kind: BoardFilterKind.condition),
-  BoardFilterField(key: 'size', label: 'Размер', kind: BoardFilterKind.size),
+  BoardFilterField(
+    key: 'condition',
+    label: 'Состояние',
+    kind: BoardFilterKind.condition,
+  ),
 ];
 
 final Map<String, List<BoardFilterField>> _slugFilterMap = {
@@ -232,14 +410,16 @@ List<String> _buildSlugList(
 
 bool _isRealEstateSlug(String slug) {
   final s = _norm(slug);
-  return s.contains('nedvizhim') || s.contains('недвижим') || s.contains('novostroy');
+  return s.contains('nedvizhim') ||
+      s.contains('недвижим') ||
+      s.contains('novostroy');
 }
 
 bool _isRealEstateSlugForYearFilters(String slug) {
   final s = _norm(slug);
-  return (s.contains('nedvizhim') || s.contains('недвижим'))
-      && !isRealEstatePriceOnlySlug(s)
-      && !isApartmentListingSlug(s);
+  return (s.contains('nedvizhim') || s.contains('недвижим')) &&
+      !isRealEstatePriceOnlySlug(s) &&
+      !isApartmentListingSlug(s);
 }
 
 bool _isPartsOrServiceSlug(String slug) {
@@ -287,8 +467,10 @@ List<BoardFilterField>? _matchFieldsBySlugPattern(String slug) {
   if (isPhoneListingSlug(s) || isLaptopListingSlug(s)) return null;
   if (isElectronicsConditionBoardSlug(s)) return null;
   if (_isRealEstateSlugForYearFilters(s)) return _realEstateYearFields;
-  if ((s.contains('planshet') || s.contains('bukrider') || s.contains('bukrivery'))
-      && !isElectronicsPriceOnlySlug(s)) {
+  if ((s.contains('planshet') ||
+          s.contains('bukrider') ||
+          s.contains('bukrivery')) &&
+      !isElectronicsPriceOnlySlug(s)) {
     return _tabletFields;
   }
   if (isChildrenBoardSlug(s)) return null;
@@ -306,7 +488,11 @@ List<BoardFilterField>? _resolveCustomFilterFields(
   List<String> subcategoryPathSlugs,
 ) {
   final catNorm = _norm(categorySlug);
-  final slugs = _buildSlugList(categorySlug, subcategorySlug, subcategoryPathSlugs);
+  final slugs = _buildSlugList(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
   for (final slug in slugs) {
     if (catNorm.isNotEmpty && _norm(slug) == catNorm) continue;
     final exact = _slugFilterMap[slug];
@@ -329,7 +515,10 @@ bool isTransportCategory(String? categorySlug) {
 }
 
 List<String> subcategoryPathSlugsFromNodes(List<Map<String, dynamic>> path) {
-  return path.map((n) => '${n['slug'] ?? ''}').where((s) => s.isNotEmpty).toList();
+  return path
+      .map((n) => '${n['slug'] ?? ''}')
+      .where((s) => s.isNotEmpty)
+      .toList();
 }
 
 List<BoardFilterField> getBoardFilterFields(
@@ -337,37 +526,102 @@ List<BoardFilterField> getBoardFilterFields(
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
 ]) {
-  if (isPassengerCarContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isAnimalsCategory(categorySlug)) {
+    return const [];
+  }
+  if (isBusinessCategory(categorySlug)) {
+    return const [];
+  }
+  if (isServicesCategory(categorySlug)) {
+    return const [];
+  }
+  if (isConstructionCategory(categorySlug)) {
+    return const [];
+  }
+  if (isHobbyCategory(categorySlug)) {
+    return _hobbyBoardFields;
+  }
+  if (isClothingCategory(categorySlug)) {
+    return _clothingBoardFields;
+  }
+  if (isPassengerCarContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return _passengerCarBoardFields;
   }
-  if (isMotoTransportContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isCommercialTransportContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
+    return _commercialTransportBoardFields;
+  }
+  if (isMotoTransportContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return _motoBoardFields;
   }
-  if (isApartmentListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isApartmentListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return _apartmentBoardFields;
   }
-  if (isPhoneListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isPhoneListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return phoneBoardFields;
   }
-  if (isLaptopListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isLaptopListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return laptopBoardFields;
   }
-  if (isElectronicsConditionBoardContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isElectronicsConditionBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return electronicsConditionBoardFields;
   }
-  if (isChildrenBoardContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isChildrenBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return _childrenBoardFields;
   }
   if (isHomeBoardContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
     return _homeBoardFields;
   }
-  if (isClothingAccessoryBoardContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isClothingAccessoryBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return _clothingAccessoryBoardFields;
   }
-  if (isClothingBoardContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isClothingBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return _clothingBoardFields;
   }
-  if (isBoardPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isBoardPriceOnlyContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return const [];
   }
   if (isRealEstateCategory(categorySlug) &&
@@ -418,10 +672,18 @@ List<BoardFilterField> getBoardFilterFields(
     return const [];
   }
 
-  final custom = _resolveCustomFilterFields(categorySlug, subcategorySlug, subcategoryPathSlugs);
+  final custom = _resolveCustomFilterFields(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
   if (custom != null) return custom;
 
-  final slugs = _buildSlugList(categorySlug, subcategorySlug, subcategoryPathSlugs);
+  final slugs = _buildSlugList(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
   for (final slug in slugs) {
     if (_isPartsOrServiceSlug(slug)) return const [];
   }
@@ -430,7 +692,8 @@ List<BoardFilterField> getBoardFilterFields(
   }
   final cat = _norm(categorySlug);
   if (_partsTopCategorySlugs.contains(cat)) return const [];
-  if (_vehicleCategorySlugs.contains(cat) || isTransportCategory(categorySlug)) {
+  if (_vehicleCategorySlugs.contains(cat) ||
+      isTransportCategory(categorySlug)) {
     if (_norm(subcategorySlug).isEmpty) return const [];
     return _vehicleFullFields;
   }
@@ -443,20 +706,55 @@ bool boardShowsBrandFilters(
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
 ]) {
-  if (isBoardPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isBoardPriceOnlyContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return false;
   }
-  if (isPhoneListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
-      isLaptopListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isCommercialTransportContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
+    return false;
+  }
+  if (isPhoneListingContext(
+        categorySlug,
+        subcategorySlug,
+        subcategoryPathSlugs,
+      ) ||
+      isLaptopListingContext(
+        categorySlug,
+        subcategorySlug,
+        subcategoryPathSlugs,
+      )) {
     return true;
   }
-  final fields = getBoardFilterFields(categorySlug, subcategorySlug, subcategoryPathSlugs);
+  final fields = getBoardFilterFields(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
   if (fields.any((f) => f.kind == BoardFilterKind.model)) return true;
-  if (isPassengerCarContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
-      isMotoTransportContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (isPassengerCarContext(
+        categorySlug,
+        subcategorySlug,
+        subcategoryPathSlugs,
+      ) ||
+      isMotoTransportContext(
+        categorySlug,
+        subcategorySlug,
+        subcategoryPathSlugs,
+      )) {
     return true;
   }
-  final slugs = _buildSlugList(categorySlug, subcategorySlug, subcategoryPathSlugs);
+  final slugs = _buildSlugList(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
   for (final slug in slugs) {
     if (_isVehicleUnitSlug(slug)) return true;
   }
@@ -468,11 +766,21 @@ bool boardUsesFilterOptionsApi(
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
 ]) {
-  final fields = getBoardFilterFields(categorySlug, subcategorySlug, subcategoryPathSlugs);
-  if (fields.any((f) => f.kind == BoardFilterKind.model || f.kind == BoardFilterKind.color)) {
+  final fields = getBoardFilterFields(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
+  if (fields.any(
+    (f) => f.kind == BoardFilterKind.model || f.kind == BoardFilterKind.color,
+  )) {
     return true;
   }
-  return boardShowsBrandFilters(categorySlug, subcategorySlug, subcategoryPathSlugs);
+  return boardShowsBrandFilters(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  );
 }
 
 Map<String, String> pruneBoardFilters(
@@ -481,14 +789,20 @@ Map<String, String> pruneBoardFilters(
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
 ]) {
-  final allowed = getBoardFilterFields(categorySlug, subcategorySlug, subcategoryPathSlugs)
-      .map((f) => f.key)
-      .toSet();
+  final allowed = getBoardFilterFields(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  ).map((f) => f.key).toSet();
   final next = Map<String, String>.from(filters);
   for (final key in allBoardFilterKeys) {
     if (!allowed.contains(key)) next[key] = '';
   }
-  if (!boardShowsBrandFilters(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+  if (!boardShowsBrandFilters(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     next['brand'] = '';
     if (!allowed.contains('model')) next['model'] = '';
   }

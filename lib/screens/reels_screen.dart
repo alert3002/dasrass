@@ -20,6 +20,7 @@ import '../utils/reels_feed_reload.dart';
 import '../utils/ad_format.dart';
 import '../utils/share_text.dart';
 import '../widgets/dastrass_app_drawer.dart';
+import '../widgets/shimmer_skeleton.dart';
 
 /// Лента Reels
 class ReelsScreen extends StatefulWidget {
@@ -418,7 +419,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
   }
 
   Future<void> _share(BuildContext anchorContext, _ReelAd ad) async {
-    final url = '${ApiConfig.publicSiteOrigin}/ads/${ad.id}';
+    final url = ApiConfig.adShareUrl(ad.id);
     final title = ad.title;
     try {
       await shareTextFromContext(anchorContext, '$title\n$url', subject: title);
@@ -428,7 +429,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
   }
 
   Future<void> _copyLink(_ReelAd ad) async {
-    final url = '${ApiConfig.publicSiteOrigin}/ads/${ad.id}';
+    final url = ApiConfig.adShareUrl(ad.id);
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -451,7 +452,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
 
   Widget _buildBody() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: AppColors.primary));
+      return const ReelsFeedSkeleton();
     }
     if (_loadError != null) {
       final light = Theme.of(context).brightness == Brightness.light;
@@ -759,16 +760,8 @@ class _ReelSlide extends StatelessWidget {
                   ),
                 ),
               if (!ready)
-                const Align(
-                  alignment: Alignment(0, -0.15),
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: AppColors.primary,
-                    ),
-                  ),
+                const Positioned.fill(
+                  child: ShimmerBox(borderRadius: 0),
                 ),
             ],
           ),
@@ -785,11 +778,11 @@ class _ReelSlide extends StatelessWidget {
         width: double.infinity,
         height: double.infinity,
         fadeInDuration: const Duration(milliseconds: 150),
-        placeholder: (context, _) => const ColoredBox(color: Color(0xFF0A0A0B)),
+        placeholder: (context, _) => const ShimmerBox(borderRadius: 0),
         errorWidget: (context, _, error) => const ColoredBox(color: Color(0xFF0A0A0B)),
       );
     }
-    return const ColoredBox(color: Color(0xFF0A0A0B));
+    return const ShimmerBox(borderRadius: 0);
   }
 }
 

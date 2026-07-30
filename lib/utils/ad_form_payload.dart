@@ -2,12 +2,10 @@ import 'ad_field_config.dart';
 import 'catalog_profiles.dart';
 import 'clothing_profiles.dart';
 import 'children_profiles.dart';
-import 'construction_profiles.dart';
 import 'electronics_profiles.dart';
 import 'home_profiles.dart';
 import 'passenger_car.dart';
 import 'real_estate_profiles.dart';
-import 'services_profiles.dart';
 import 'transport_profiles.dart';
 
 /// Собирает поля для `createAd` — мисли [AddAd.jsx] `handleSubmit`.
@@ -39,31 +37,75 @@ Map<String, String> buildAdCreatePayload({
   if (priceType == 'fixed') payload['price'] = price;
   if (tariffId != null && tariffId.isNotEmpty) payload['tariff'] = tariffId;
 
-  final fromPath = passengerCarBrandModelFromPath(subcategoryRoots, subcategoryPath);
+  final fromPath = passengerCarBrandModelFromPath(
+    subcategoryRoots,
+    subcategoryPath,
+  );
   if (fromPath != null) {
     if (fromPath.brand.isNotEmpty) payload['brand'] = fromPath.brand;
     if (fromPath.model.isNotEmpty) payload['model'] = fromPath.model;
   }
 
-  final isPassengerCar = isPassengerCarContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isCommercial =
-      isCommercialTransportContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isApartment = isApartmentListingContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isElectronicsPriceOnly =
-      isElectronicsPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isPhone = isPhoneListingContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isLaptop = isLaptopListingContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isElectronicsCondition =
-      isElectronicsConditionBoardContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isClothing = isClothingBoardContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isClothingAccessory =
-      isClothingAccessoryBoardContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isChildren = isChildrenBoardContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isHome = isHomeBoardContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isConstruction =
-      isConstructionPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isServices = isServicesPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPath);
-  final isCatalog = isCatalogPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPath);
+  final isPassengerCar = isPassengerCarContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isCommercial = isCommercialTransportContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isApartment = isApartmentListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isElectronicsPriceOnly = isElectronicsPriceOnlyContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isPhone = isPhoneListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isLaptop = isLaptopListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isElectronicsCondition = isElectronicsConditionBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isClothing = isClothingBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isClothingAccessory = isClothingAccessoryBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isChildren = isChildrenBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isHome = isHomeBoardContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  final isCatalog = isCatalogPriceOnlyContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
 
   var desc = description;
   if (isPassengerCar && bodyType.trim().isNotEmpty) {
@@ -74,14 +116,25 @@ Map<String, String> buildAdCreatePayload({
   }
 
   if (isApartment) {
-    final areaNum = int.tryParse('${payload['area'] ?? ''}'.replaceAll(RegExp(r'\D'), ''));
+    final areaNum = int.tryParse(
+      '${payload['area'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
+    );
     if (areaNum != null && areaNum > 0) {
       payload['mileage'] = '$areaNum';
       payload['capacity'] = '$areaNum м²';
     }
-    final floorNum = int.tryParse('${payload['floor'] ?? ''}'.replaceAll(RegExp(r'\D'), ''));
+    final floorNum = int.tryParse(
+      '${payload['floor'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
+    );
     if (floorNum != null && floorNum > 0) payload['year'] = '$floorNum';
-    if ((payload['rooms'] ?? '').isNotEmpty) payload['model'] = payload['rooms']!;
+    final rooms = (payload['rooms'] ?? '').trim();
+    if (rooms.isNotEmpty) payload['model'] = rooms;
+    if (rooms.isNotEmpty && floorNum != null && areaNum != null) {
+      final roomTitle = rooms == '6+'
+          ? '6-комн. и более квартира'
+          : '$rooms-комн. квартира';
+      payload['title'] = '$roomTitle, $floorNum этаж, $areaNum кв';
+    }
   }
 
   if (isElectronicsPriceOnly ||
@@ -91,7 +144,8 @@ Map<String, String> buildAdCreatePayload({
       isClothing ||
       isClothingAccessory ||
       isChildren) {
-    if ((payload['memory'] ?? '').isNotEmpty) {
+    final allowMemory = isPhone || isLaptop || isElectronicsPriceOnly;
+    if (allowMemory && (payload['memory'] ?? '').isNotEmpty) {
       payload['capacity'] = payload['memory']!.trim();
     }
     final specLines = <String>[];
@@ -104,8 +158,11 @@ Map<String, String> buildAdCreatePayload({
     add('size', 'Размер');
     final itemType = (payload['type'] ?? payload['toys'] ?? '').trim();
     if (itemType.isNotEmpty) specLines.add('Тип: $itemType');
-    add('memory', 'Память');
-    add('ram', 'RAM');
+    // TV / condition-board — бе Память/RAM
+    if (allowMemory) {
+      add('memory', 'Память');
+      add('ram', 'RAM');
+    }
     if (specLines.isNotEmpty) {
       final prefix = specLines.join('\n');
       desc = desc.isEmpty ? prefix : '$prefix\n\n$desc';
@@ -124,33 +181,13 @@ Map<String, String> buildAdCreatePayload({
     }
   }
 
-  if (isConstruction) {
-    final specLines = <String>[];
-    for (final f in getConstructionCharacteristicFields(categorySlug, subcategorySlug, subcategoryPath)) {
-      final v = (payload[f.key] ?? '').trim();
-      if (v.isNotEmpty) specLines.add('${f.label}: $v');
-    }
-    if (specLines.isNotEmpty) {
-      final prefix = specLines.join('\n');
-      desc = desc.isEmpty ? prefix : '$prefix\n\n$desc';
-    }
-  }
-
-  if (isServices) {
-    final specLines = <String>[];
-    for (final e in serviceSpecLabels.entries) {
-      final v = (payload[e.key] ?? '').trim();
-      if (v.isNotEmpty) specLines.add('${e.value}: $v');
-    }
-    if (specLines.isNotEmpty) {
-      final prefix = specLines.join('\n');
-      desc = desc.isEmpty ? prefix : '$prefix\n\n$desc';
-    }
-  }
-
   if (isCatalog) {
     final specLines = <String>[];
-    for (final f in getCatalogCharacteristicFields(categorySlug, subcategorySlug, subcategoryPath)) {
+    for (final f in getCatalogCharacteristicFields(
+      categorySlug,
+      subcategorySlug,
+      subcategoryPath,
+    )) {
       final v = (payload[f.key] ?? '').trim();
       if (v.isNotEmpty) specLines.add('${f.label}: $v');
     }
@@ -163,7 +200,8 @@ Map<String, String> buildAdCreatePayload({
   payload['description'] = desc;
 
   // Map engine_volume subcategory field to capacity if needed
-  if ((payload['engine_volume'] ?? '').isNotEmpty && (payload['capacity'] ?? '').isEmpty) {
+  if ((payload['engine_volume'] ?? '').isNotEmpty &&
+      (payload['capacity'] ?? '').isEmpty) {
     payload['capacity'] = payload['engine_volume']!;
   }
 
@@ -198,7 +236,10 @@ Map<String, String> buildAdCreatePayload({
   return payload;
 }
 
-String? validateDynamicFields(List<AdDynamicField> fields, Map<String, String> values) {
+String? validateDynamicFields(
+  List<AdDynamicField> fields,
+  Map<String, String> values,
+) {
   for (final f in fields) {
     if (f.hidden) continue;
     if (!f.required) continue;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
 import '../utils/category_icons.dart';
+import 'shimmer_skeleton.dart';
 
 /// Плитка категории на шаге «Добавить» — мисли `.add-ad-category-tile`.
 class AddAdCategoryTile extends StatelessWidget {
@@ -90,31 +91,12 @@ class AddAdCategoryTileSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final shimmer = dark
-        ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFE2E5EB).withValues(alpha: 0.75);
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          height: imageHeight,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: shimmer,
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+        ShimmerBox(height: imageHeight, borderRadius: 12),
         const SizedBox(height: 5),
-        Container(
-          height: 8,
-          width: 52,
-          decoration: BoxDecoration(
-            color: shimmer,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        ),
+        const ShimmerBox(height: 8, width: 52, borderRadius: 4),
       ],
     );
   }

@@ -85,9 +85,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> with SingleTickerProv
     final primary = AppColors.primary;
     final onSurface = Theme.of(context).colorScheme.onSurface;
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TabBar(
@@ -118,7 +116,6 @@ class _FavoritesScreenState extends State<FavoritesScreen> with SingleTickerProv
           ),
         ),
       ],
-    ),
     );
   }
 

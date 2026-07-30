@@ -1,15 +1,19 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'package:dropdown_search/dropdown_search.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/dastrass_api.dart';
+import '../services/listing_refresh_hub.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
 import '../utils/board_filter_config.dart';
+import '../utils/construction_profiles.dart';
 import '../utils/passenger_car.dart';
 import '../utils/category_tree.dart';
 import '../utils/locality_label.dart';
@@ -17,7 +21,16 @@ import '../utils/board_category_style.dart';
 import '../utils/network_error_message.dart';
 import '../widgets/ad_listing_grid.dart';
 import '../widgets/filter_subscribe_fab.dart';
+import '../widgets/shell_safe_area.dart';
+import '../widgets/shimmer_skeleton.dart';
 
+void _perfLog(String message) {
+  // Филтр: DasrassPerf — дар `flutter run` / logcat.
+  developer.log(message, name: 'DasrassPerf');
+  if (kDebugMode) {
+    debugPrint('[DasrassPerf] $message');
+  }
+}
 /// Список объявлений: без категории — список (расми 1);
 /// с `?category=…` — доска как [frontend/src/pages/AdsBoard.jsx] (расми 2).
 class AdsListScreen extends StatefulWidget {
@@ -36,9 +49,12 @@ class _AdsListScreenState extends State<AdsListScreen> {
   List<Map<String, dynamic>> _localities = [];
   List<dynamic> _ads = [];
   Map<String, dynamic>? _authorMeta;
-  Map<String, dynamic> _filterOptions = {'brands': [], 'models': [], 'colors': []};
+  Map<String, dynamic> _filterOptions = {
+    'brands': [],
+    'models': [],
+    'colors': [],
+  };
   int _totalCount = 0;
-  bool _metaLoading = true;
   bool _adsLoading = true;
   bool _adsLoadingMore = false;
   bool _showLoadMoreButton = false;
@@ -52,8 +68,12 @@ class _AdsListScreenState extends State<AdsListScreen> {
   bool get _categoryMode => (_filters['category'] ?? '').trim().isNotEmpty;
   bool get _isAuthorMode => (_filters['phone'] ?? '').trim().isNotEmpty;
   bool get _isSearchMode =>
-      !_categoryMode && !_isAuthorMode && (_filters['q'] ?? '').trim().isNotEmpty;
+      !_categoryMode &&
+      !_isAuthorMode &&
+      (_filters['q'] ?? '').trim().isNotEmpty;
   bool get _hasMoreAds => _ads.isNotEmpty && _ads.length < _totalCount;
+
+  int _listingsEpoch = ListingRefreshHub.instance.epoch;
 
   @override
   void initState() {
@@ -66,11 +86,18 @@ class _AdsListScreenState extends State<AdsListScreen> {
     _priceMinCtrl = TextEditingController(text: _filters['price_min'] ?? '');
     _priceMaxCtrl = TextEditingController(text: _filters['price_max'] ?? '');
     _categoryScrollController.addListener(_onCategoryScroll);
-    _bootstrap();
+    ListingRefreshHub.instance.addListener(_onListingsChanged);
+    // Кэши категорияҳо аз хона — chrome фавран, бе спиннери тамоми саҳифа.
+    final cached = DastrassApi.instance.peekCachedCategories();
+    if (cached != null && cached.isNotEmpty) {
+      _categories = cached;
+    }
+    _bootstrap(forceRefresh: false);
   }
 
   @override
   void dispose() {
+    ListingRefreshHub.instance.removeListener(_onListingsChanged);
     _loadMoreFallbackTimer?.cancel();
     _categoryScrollController.removeListener(_onCategoryScroll);
     _categoryScrollController.dispose();
@@ -79,8 +106,17 @@ class _AdsListScreenState extends State<AdsListScreen> {
     super.dispose();
   }
 
+  void _onListingsChanged() {
+    final epoch = ListingRefreshHub.instance.epoch;
+    if (!mounted || epoch == _listingsEpoch) return;
+    _listingsEpoch = epoch;
+    unawaited(_bootstrap(forceRefresh: true));
+  }
+
   void _onCategoryScroll() {
-    if ((!_categoryMode && !_isSearchMode) || !_categoryScrollController.hasClients) return;
+    if ((!_categoryMode && !_isSearchMode) ||
+        !_categoryScrollController.hasClients)
+      return;
     final pos = _categoryScrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 320) {
       _triggerAutoLoadMore();
@@ -89,7 +125,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
 
   void _scheduleContentFitCheck() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || (!_categoryMode && !_isSearchMode) || !_categoryScrollController.hasClients) return;
+      if (!mounted ||
+          (!_categoryMode && !_isSearchMode) ||
+          !_categoryScrollController.hasClients)
+        return;
       final pos = _categoryScrollController.position;
       final nearBottom = pos.pixels >= pos.maxScrollExtent - 320;
       final shortContent = pos.maxScrollExtent <= 80;
@@ -111,50 +150,68 @@ class _AdsListScreenState extends State<AdsListScreen> {
     _loadAds(append: true, fromAuto: true);
   }
 
-  Future<void> _bootstrap() async {
-    if (_categoryMode) {
+  Future<void> _bootstrap({bool forceRefresh = false}) async {
+    final sw = Stopwatch()..start();
+    _perfLog(
+      'bootstrap start cat=${_filters['category']} forceRefresh=$forceRefresh',
+    );
+    if (mounted) {
       setState(() {
-        _metaLoading = true;
         _metaError = null;
       });
-      try {
-        final results = await Future.wait([
-          DastrassApi.instance.categories(),
-          DastrassApi.instance.localitiesFlat(),
-        ]);
-        if (!mounted) return;
-        setState(() {
-          _categories = List<dynamic>.from(results[0] as List);
-          _localities = List<Map<String, dynamic>>.from(results[1] as List);
-          _filters = pruneBoardFilters(
-            _filters,
-            _filters['category'],
-            _filters['subcategory'],
-            _subcategoryPathSlugs,
-          );
-          _metaLoading = false;
-        });
-        if (boardUsesFilterOptionsApi(
+    }
+
+    // Meta ва ads параллел — тугмаҳо кор мекунанд, танҳо грид мунтазир аст.
+    final metaFuture = _loadBoardMeta(forceRefresh: forceRefresh);
+    final adsFuture = _loadAds(forceRefresh: forceRefresh);
+    await Future.wait([metaFuture, adsFuture]);
+    _perfLog('bootstrap done in ${sw.elapsedMilliseconds}ms');
+  }
+
+  Future<void> _loadBoardMeta({bool forceRefresh = false}) async {
+    if (!_categoryMode) return;
+    final sw = Stopwatch()..start();
+    try {
+      final results = await Future.wait([
+        DastrassApi.instance.categories(forceRefresh: forceRefresh),
+        DastrassApi.instance.localitiesFlat(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _categories = List<dynamic>.from(results[0] as List);
+        _localities = List<Map<String, dynamic>>.from(results[1] as List);
+        _filters = pruneBoardFilters(
+          _filters,
           _filters['category'],
           _filters['subcategory'],
           _subcategoryPathSlugs,
-        )) {
-          await _loadFilterOptions();
-        }
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _metaError = friendlyErrorMessage(e);
-          _metaLoading = false;
-        });
+        );
+        _metaError = null;
+      });
+      _perfLog(
+        'meta done in ${sw.elapsedMilliseconds}ms cats=${_categories.length} locs=${_localities.length}',
+      );
+      if (boardUsesFilterOptionsApi(
+        _filters['category'],
+        _filters['subcategory'],
+        _subcategoryPathSlugs,
+      )) {
+        unawaited(_loadFilterOptions());
       }
-    } else {
-      setState(() => _metaLoading = false);
+    } catch (e) {
+      _perfLog('meta ERROR after ${sw.elapsedMilliseconds}ms: $e');
+      if (!mounted) return;
+      setState(() {
+        _metaError = friendlyErrorMessage(e);
+      });
     }
-    await _loadAds();
   }
 
-  Future<void> _loadAds({bool append = false, bool fromAuto = false}) async {
+  Future<void> _loadAds({
+    bool append = false,
+    bool fromAuto = false,
+    bool forceRefresh = false,
+  }) async {
     setState(() {
       if (append) {
         _adsLoadingMore = true;
@@ -163,21 +220,47 @@ class _AdsListScreenState extends State<AdsListScreen> {
         _adsLoading = true;
         _adsLoadingMore = false;
         _showLoadMoreButton = false;
+        // Грид холӣ — chrome/филтрҳо мемонанд (на тамоми саҳифа).
+        _ads = [];
       }
     });
     try {
       final q = Map<String, String>.from(_filters);
       q.removeWhere((k, v) => v.trim().isEmpty);
-      q.putIfAbsent('limit', () => (_categoryMode || _isSearchMode) ? '$_kCategoryPageSize' : '40');
+      final exactVolume = q['volume'];
+      if (exactVolume != null && exactVolume.isNotEmpty) {
+        q['volume_min'] = exactVolume;
+      }
+      q.putIfAbsent(
+        'limit',
+        () => (_categoryMode || _isSearchMode) ? '$_kCategoryPageSize' : '40',
+      );
       if (!_isAuthorMode) {
         q['has_image'] = '1';
+        // Категория / подкатегория / поиск — омехта (рандом), на подряд.
+        q['shuffle'] = '1';
       }
       if ((_categoryMode || _isSearchMode) && append) {
-        q['offset'] = '${_ads.length}';
+        if (q['shuffle'] == '1') {
+          final exclude = _ads
+              .map((a) => '${(a as Map)['id'] ?? ''}')
+              .where((id) => id.isNotEmpty)
+              .join(',');
+          if (exclude.isNotEmpty) q['exclude'] = exclude;
+        } else {
+          q['offset'] = '${_ads.length}';
+        }
       }
-      final data = await DastrassApi.instance.ads(q);
-      if (!mounted) return;
+      final adsSw = Stopwatch()..start();
+      final data = await DastrassApi.instance.ads(
+        q,
+        forceRefresh: forceRefresh && !append,
+      );
       final list = (data['results'] as List<dynamic>?) ?? [];
+      _perfLog(
+        'ads api ${adsSw.elapsedMilliseconds}ms append=$append count=${list.length} q=${q['category']}/${q['subcategory']}',
+      );
+      if (!mounted) return;
       final total = data['total_count'];
       final authorRaw = data['author'];
       setState(() {
@@ -190,15 +273,24 @@ class _AdsListScreenState extends State<AdsListScreen> {
               seen.add(id);
             }
           }
-        } else {
-          _ads = list;
+        }         else {
+          final seen = <String>{};
+          _ads = [
+            for (final item in list)
+              if (item is Map)
+                if ('${item['id'] ?? ''}'.isNotEmpty &&
+                    seen.add('${item['id']}'))
+                  item,
+          ];
         }
         if (!_isAuthorMode) {
           _ads = adsWithListingPhotos(_ads);
         }
         _totalCount = total is num ? total.toInt() : list.length;
         if (!append) {
-          _authorMeta = authorRaw is Map ? Map<String, dynamic>.from(authorRaw) : null;
+          _authorMeta = authorRaw is Map
+              ? Map<String, dynamic>.from(authorRaw)
+              : null;
         }
         _adsLoading = false;
         _adsLoadingMore = false;
@@ -207,6 +299,7 @@ class _AdsListScreenState extends State<AdsListScreen> {
       _loadMoreFallbackTimer?.cancel();
       if (fromAuto) _scheduleContentFitCheck();
     } catch (e) {
+      _perfLog('ads ERROR: $e');
       if (!mounted) return;
       setState(() {
         if (!append) _ads = [];
@@ -219,7 +312,8 @@ class _AdsListScreenState extends State<AdsListScreen> {
   }
 
   void _syncUrl() {
-    final q = Map<String, String>.from(_filters)..removeWhere((k, v) => v.trim().isEmpty);
+    final q = Map<String, String>.from(_filters)
+      ..removeWhere((k, v) => v.trim().isEmpty);
     final uri = Uri(path: '/ads', queryParameters: q.isEmpty ? null : q);
     context.replace(uri.toString());
   }
@@ -272,7 +366,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
       setState(() => _filterOptions = data);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _filterOptions = {'brands': [], 'models': [], 'colors': []});
+      setState(
+        () => _filterOptions = {'brands': [], 'models': [], 'colors': []},
+      );
     }
   }
 
@@ -321,22 +417,38 @@ class _AdsListScreenState extends State<AdsListScreen> {
 
   List<Map<String, dynamic>> get _filteredVisibleSubNodes {
     final sub = _filters['subcategory'] ?? '';
-    return _visibleSubcategoryNodes
+    final nodes = _visibleSubcategoryNodes
         .map((e) => Map<String, dynamic>.from(e as Map))
         .where((s) {
           if (categoryNodeContainsSlug(s, sub)) return true;
           return categoryHasPositiveCountInTree(s);
         })
         .toList();
+    nodes.sort((a, b) => _compareByCountThenName(a, b, 'ads_count'));
+    return nodes;
   }
 
   bool get _hasSubcategory => (_filters['subcategory'] ?? '').trim().isNotEmpty;
 
+  int _compareByCountThenName(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b, [
+    String countKey = 'count',
+  ]) {
+    final countDiff = ((b[countKey] as num?) ?? 0).compareTo(
+      (a[countKey] as num?) ?? 0,
+    );
+    if (countDiff != 0) return countDiff;
+    return '${a['name'] ?? ''}'.toLowerCase().compareTo(
+      '${b['name'] ?? ''}'.toLowerCase(),
+    );
+  }
+
   List<BoardFilterField> get _boardFilterFields => getBoardFilterFields(
-        _filters['category'],
-        _filters['subcategory'],
-        _subcategoryPathSlugs,
-      );
+    _filters['category'],
+    _filters['subcategory'],
+    _subcategoryPathSlugs,
+  );
 
   List<int> get _platformYears {
     final years = <int>{};
@@ -355,10 +467,12 @@ class _AdsListScreenState extends State<AdsListScreen> {
   List<Map<String, dynamic>> get _filterBrands {
     final raw = _filterOptions['brands'];
     if (raw is! List) return const [];
-    return raw.map((e) {
+    final brands = raw.map((e) {
       if (e is String) return {'name': e, 'count': null};
       return Map<String, dynamic>.from(e as Map);
     }).toList();
+    brands.sort(_compareByCountThenName);
+    return brands;
   }
 
   List<Map<String, dynamic>> get _modelsToShow {
@@ -384,14 +498,18 @@ class _AdsListScreenState extends State<AdsListScreen> {
         if (adModel.isEmpty || adBrand != brand) continue;
         map[adModel] = (map[adModel] ?? 0) + 1;
       }
-      final list = map.entries.map((e) => {'name': e.key, 'count': e.value}).toList();
-      list.sort((a, b) => ((b['count'] as num?) ?? 0).compareTo((a['count'] as num?) ?? 0));
+      final list = map.entries
+          .map((e) => {'name': e.key, 'count': e.value})
+          .toList();
+      list.sort(_compareByCountThenName);
       return list;
     }
-    return fromApi.where((m) {
+    final models = fromApi.where((m) {
       final c = m['count'];
       return c is! num || c > 0;
     }).toList();
+    models.sort(_compareByCountThenName);
+    return models;
   }
 
   String get _authorPhone => (_filters['phone'] ?? '').trim();
@@ -428,14 +546,18 @@ class _AdsListScreenState extends State<AdsListScreen> {
       if (s.isNotEmpty) return s.toUpperCase();
     }
     final digits = _authorPhone.replaceAll(RegExp(r'\D'), '');
-    if (digits.length >= 2) return digits.substring(digits.length - 2).toUpperCase();
+    if (digits.length >= 2)
+      return digits.substring(digits.length - 2).toUpperCase();
     return '?';
   }
 
   String get _pageHeading {
     if (_isAuthorMode) return 'Объявления автора';
     final cat = _activeCategory;
-    if (cat == null) return 'Категория';
+    if (cat == null) {
+      final slug = (_filters['category'] ?? '').trim();
+      return slug.isEmpty ? 'Категория' : slug;
+    }
     final brand = _filters['brand'] ?? '';
     final sub = _filters['subcategory'] ?? '';
     if (brand.isNotEmpty && sub.isNotEmpty) return brand;
@@ -464,7 +586,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
     final sub = _filters['subcategory'] ?? '';
     if (sub.isNotEmpty) {
       final path = _subcategoryPath;
-      final parentSlug = path.length > 1 ? '${path[path.length - 2]['slug']}' : '';
+      final parentSlug = path.length > 1
+          ? '${path[path.length - 2]['slug']}'
+          : '';
       _patchFilters((f) {
         f['subcategory'] = parentSlug;
         f['brand'] = '';
@@ -535,9 +659,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
           Text(
             'Объявления автора',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: onBg,
-                ),
+              fontWeight: FontWeight.w800,
+              color: onBg,
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -557,7 +681,11 @@ class _AdsListScreenState extends State<AdsListScreen> {
                     : Center(
                         child: Text(
                           _authorInitials,
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: onBg),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                            color: onBg,
+                          ),
                         ),
                       ),
               ),
@@ -626,78 +754,102 @@ class _AdsListScreenState extends State<AdsListScreen> {
         _onSystemBack();
       },
       child: Scaffold(
-      backgroundColor: light ? AppColors.bgLight : AppColors.bgDark,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            _metaLoading
-                ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-                : _metaError != null
-                    ? _errorBody(_metaError!)
-                    : RefreshIndicator(
-                        color: AppColors.primary,
-                        onRefresh: () async {
-                          await _bootstrap();
-                        },
-                        child: CustomScrollView(
-                          controller: _categoryScrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          slivers: [
-                            SliverToBoxAdapter(child: _buildCategoryPageHead(context)),
-                            if (_isAuthorMode) SliverToBoxAdapter(child: _buildAuthorIntro(context)),
-                            if (!_isAuthorMode) SliverToBoxAdapter(child: _buildCategoryFilters(context)),
-                            if (_filteredVisibleSubNodes.isNotEmpty)
-                              SliverToBoxAdapter(child: _buildSubcategoryPills()),
-                            if (_hasSubcategory &&
-                                boardShowsBrandFilters(
-                                  _filters['category'],
-                                  _filters['subcategory'],
-                                  _subcategoryPathSlugs,
-                                ) &&
-                                _filterBrands.isNotEmpty &&
-                                _filteredVisibleSubNodes.isEmpty)
-                              SliverToBoxAdapter(child: _buildBrandPills()),
-                            if (_hasSubcategory &&
-                                boardShowsBrandFilters(
-                                  _filters['category'],
-                                  _filters['subcategory'],
-                                  _subcategoryPathSlugs,
-                                ) &&
-                                !_boardFilterFields.any((f) => f.kind == BoardFilterKind.model) &&
-                                (_filters['brand'] ?? '').isNotEmpty &&
-                                _modelsToShow.isNotEmpty)
-                              SliverToBoxAdapter(child: _buildModelPills()),
-                            _buildAdsSliver(context),
-                            _buildLoadMoreSliver(),
-                            SliverToBoxAdapter(
-                              child: SizedBox(
-                                height: filterSubscribeBarBottomInset(context) +
-                                    (_showSubscribeFab ? kFilterSubscribeFabHeight : 0),
-                              ),
+        backgroundColor: light ? AppColors.bgLight : AppColors.bgDark,
+        body: ShellSafeArea(
+          child: Stack(
+            children: [
+              RefreshIndicator(
+                color: AppColors.primary,
+                onRefresh: () async {
+                  await _bootstrap(forceRefresh: true);
+                },
+                child: CustomScrollView(
+                  controller: _categoryScrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _buildCategoryPageHead(context),
+                    ),
+                    if (_metaError != null && _categories.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: Text(
+                            _metaError!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ],
+                          ),
                         ),
                       ),
-            if (!_isAuthorMode)
-              FilterSubscribeFab(
-                filters: _filters,
-                onVisibilityChanged: (visible) {
-                  if (_showSubscribeFab != visible) {
-                    setState(() => _showSubscribeFab = visible);
-                  }
-                },
+                    if (_isAuthorMode)
+                      SliverToBoxAdapter(
+                        child: _buildAuthorIntro(context),
+                      ),
+                    if (!_isAuthorMode)
+                      SliverToBoxAdapter(
+                        child: _buildCategoryFilters(context),
+                      ),
+                    if (_filteredVisibleSubNodes.isNotEmpty)
+                      SliverToBoxAdapter(child: _buildSubcategoryPills()),
+                    if (_hasSubcategory &&
+                        boardShowsBrandFilters(
+                          _filters['category'],
+                          _filters['subcategory'],
+                          _subcategoryPathSlugs,
+                        ) &&
+                        _filterBrands.isNotEmpty &&
+                        _filteredVisibleSubNodes.isEmpty)
+                      SliverToBoxAdapter(child: _buildBrandPills()),
+                    if (_hasSubcategory &&
+                        boardShowsBrandFilters(
+                          _filters['category'],
+                          _filters['subcategory'],
+                          _subcategoryPathSlugs,
+                        ) &&
+                        !_boardFilterFields.any(
+                          (f) => f.kind == BoardFilterKind.model,
+                        ) &&
+                        (_filters['brand'] ?? '').isNotEmpty &&
+                        _modelsToShow.isNotEmpty)
+                      SliverToBoxAdapter(child: _buildModelPills()),
+                    _buildAdsSliver(context),
+                    _buildLoadMoreSliver(),
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height:
+                            filterSubscribeBarBottomInset(context) +
+                            (_showSubscribeFab
+                                ? kFilterSubscribeFabHeight
+                                : 0),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-          ],
+              if (!_isAuthorMode)
+                FilterSubscribeFab(
+                  filters: _filters,
+                  onVisibilityChanged: (visible) {
+                    if (_showSubscribeFab != visible) {
+                      setState(() => _showSubscribeFab = visible);
+                    }
+                  },
+                ),
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 
   Widget _buildCategoryPageHead(BuildContext context) {
     final light = Theme.of(context).brightness == Brightness.light;
     final onTitle = Theme.of(context).colorScheme.onSurface;
-    final countColor = light ? BoardCategoryStyle.countColorLight : Colors.white.withValues(alpha: 0.52);
+    final countColor = light
+        ? BoardCategoryStyle.countColorLight
+        : Colors.white.withValues(alpha: 0.52);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -714,7 +866,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
             borderRadius: BorderRadius.circular(BoardCategoryStyle.backRadius),
             child: InkWell(
               onTap: _onCategoryBack,
-              borderRadius: BorderRadius.circular(BoardCategoryStyle.backRadius),
+              borderRadius: BorderRadius.circular(
+                BoardCategoryStyle.backRadius,
+              ),
               child: const SizedBox(
                 width: BoardCategoryStyle.backSize,
                 height: BoardCategoryStyle.backSize,
@@ -734,41 +888,34 @@ class _AdsListScreenState extends State<AdsListScreen> {
           ),
           const SizedBox(width: BoardCategoryStyle.headGap),
           Expanded(
-            child: _metaLoading
-                ? Text(
-                    'Загрузка…',
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: _pageHeading,
                     style: TextStyle(
                       fontSize: BoardCategoryStyle.titleSize,
                       fontWeight: FontWeight.w800,
                       color: onTitle,
+                      height: 1.2,
                     ),
-                  )
-                : Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: _pageHeading,
-                          style: TextStyle(
-                            fontSize: BoardCategoryStyle.titleSize,
-                            fontWeight: FontWeight.w800,
-                            color: onTitle,
-                            height: 1.2,
-                          ),
-                        ),
-                        TextSpan(
-                          text: ' ($_totalCount)',
-                          style: TextStyle(
-                            fontSize: BoardCategoryStyle.titleSize * 0.95,
-                            fontWeight: BoardCategoryStyle.countWeight,
-                            color: countColor,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
+                  TextSpan(
+                    text: _adsLoading && _ads.isEmpty
+                        ? ' (…)'
+                        : ' ($_totalCount)',
+                    style: TextStyle(
+                      fontSize: BoardCategoryStyle.titleSize * 0.95,
+                      fontWeight: BoardCategoryStyle.countWeight,
+                      color: countColor,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
@@ -792,61 +939,65 @@ class _AdsListScreenState extends State<AdsListScreen> {
         color: AppColors.primary,
         onRefresh: _loadAds,
         child: _adsLoading && _ads.isEmpty
-            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [AdsGridSkeleton(itemCount: 6)],
+              )
             : _ads.isEmpty
-                ? ListView(
-                    children: [
-                      const SizedBox(height: 48),
-                      Center(
-                        child: Text(
-                          q.isEmpty ? 'Ничего не найдено' : 'По запросу «$q» ничего не найдено.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Theme.of(context).hintColor),
-                        ),
-                      ),
-                    ],
-                  )
-                : CustomScrollView(
-                    controller: _categoryScrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text(
-                                'Результаты поиска',
-                                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 18,
-                                      letterSpacing: -0.3,
-                                    ),
-                              ),
-                              if (_totalCount > 0) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '($_totalCount)',
-                                  style: TextStyle(
-                                    color: Theme.of(context).hintColor,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      AdListingSliverGrid(
-                        ads: _ads.cast<Map<String, dynamic>>(),
-                      ),
-                      _buildLoadMoreSliver(),
-                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                    ],
+            ? ListView(
+                children: [
+                  const SizedBox(height: 48),
+                  Center(
+                    child: Text(
+                      q.isEmpty
+                          ? 'Ничего не найдено'
+                          : 'По запросу «$q» ничего не найдено.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Theme.of(context).hintColor),
+                    ),
                   ),
+                ],
+              )
+            : CustomScrollView(
+                controller: _categoryScrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            'Результаты поиска',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 18,
+                                  letterSpacing: -0.3,
+                                ),
+                          ),
+                          if (_totalCount > 0) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              '($_totalCount)',
+                              style: TextStyle(
+                                color: Theme.of(context).hintColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  AdListingSliverGrid(ads: _ads.cast<Map<String, dynamic>>()),
+                  _buildLoadMoreSliver(),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
+              ),
       ),
     );
   }
@@ -864,44 +1015,35 @@ class _AdsListScreenState extends State<AdsListScreen> {
         color: AppColors.primary,
         onRefresh: _loadAds,
         child: _adsLoading && _ads.isEmpty
-            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [AdsGridSkeleton(itemCount: 6)],
+              )
             : _ads.isEmpty
-                ? ListView(
-                    children: [
-                      if (_isAuthorMode) _buildAuthorIntro(context),
-                      const SizedBox(height: 48),
-                      Center(
-                        child: Text(
-                          'Ничего не найдено',
-                          style: TextStyle(color: Theme.of(context).hintColor),
-                        ),
-                      ),
-                    ],
-                  )
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
-                    children: [
-                      if (_isAuthorMode) _buildAuthorIntro(context),
-                      AdListingList(
-                        ads: _ads.cast<Map<String, dynamic>>(),
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                      ),
-                    ],
+            ? ListView(
+                children: [
+                  if (_isAuthorMode) _buildAuthorIntro(context),
+                  const SizedBox(height: 48),
+                  Center(
+                    child: Text(
+                      'Ничего не найдено',
+                      style: TextStyle(color: Theme.of(context).hintColor),
+                    ),
                   ),
+                ],
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
+                children: [
+                  if (_isAuthorMode) _buildAuthorIntro(context),
+                  AdListingList(
+                    ads: _ads.cast<Map<String, dynamic>>(),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                  ),
+                ],
+              ),
       ),
-    );
-  }
-
-  Widget _errorBody(String msg) {
-    return ListView(
-      children: [
-        const SizedBox(height: 48),
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(msg, style: TextStyle(color: Theme.of(context).hintColor)),
-        ),
-      ],
     );
   }
 
@@ -909,7 +1051,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
     final theme = Theme.of(context);
     final light = theme.brightness == Brightness.light;
     final menuBg = light ? Colors.white : AppColors.cardDark;
-    final muted = light ? BoardCategoryStyle.mutedLight : Colors.white.withValues(alpha: 0.55);
+    final muted = light
+        ? BoardCategoryStyle.mutedLight
+        : Colors.white.withValues(alpha: 0.55);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -933,7 +1077,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
           children: [
             DropdownSearch<String>(
               key: ValueKey('city_${_localities.length}_${_filters['city']}'),
-              selectedItem: (_filters['city'] ?? '').isNotEmpty ? _filters['city'] : null,
+              selectedItem: (_filters['city'] ?? '').isNotEmpty
+                  ? _filters['city']
+                  : null,
               enabled: _localities.isNotEmpty,
               items: (filter, _) async {
                 final q = filter.trim().toLowerCase();
@@ -941,7 +1087,8 @@ class _AdsListScreenState extends State<AdsListScreen> {
                 for (final e in selectableLocalities(_localities)) {
                   final id = '${e['id']}';
                   final label = localitySelectLabel(e).toLowerCase();
-                  if (q.isEmpty || label.contains(q) || id.contains(q)) out.add(id);
+                  if (q.isEmpty || label.contains(q) || id.contains(q))
+                    out.add(id);
                 }
                 return out;
               },
@@ -957,12 +1104,16 @@ class _AdsListScreenState extends State<AdsListScreen> {
                 searchFieldProps: TextFieldProps(
                   decoration: InputDecoration(
                     hintText: 'Поиск…',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
                 menuProps: MenuProps(
                   backgroundColor: menuBg,
-                  borderRadius: BorderRadius.circular(12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               decoratorProps: DropDownDecoratorProps(
@@ -986,7 +1137,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
                   ),
                 ),
                 const SizedBox(width: 7),
-                Expanded(child: _priceField(hint: 'от', controller: _priceMinCtrl)),
+                Expanded(
+                  child: _priceField(hint: 'от', controller: _priceMinCtrl),
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 5),
                   child: Text(
@@ -998,10 +1151,13 @@ class _AdsListScreenState extends State<AdsListScreen> {
                     ),
                   ),
                 ),
-                Expanded(child: _priceField(hint: 'до', controller: _priceMaxCtrl)),
+                Expanded(
+                  child: _priceField(hint: 'до', controller: _priceMaxCtrl),
+                ),
               ],
             ),
-            if (_hasSubcategory && _boardFilterFields.isNotEmpty) ..._buildSpecFilterRows(context),
+            if (_hasSubcategory && _boardFilterFields.isNotEmpty)
+              ..._buildSpecFilterRows(context),
           ],
         ),
       ),
@@ -1016,7 +1172,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
     final years = _platformYears;
     final rows = <List<BoardFilterField>>[];
     for (var i = 0; i < fields.length; i += 2) {
-      rows.add(fields.sublist(i, i + 2 > fields.length ? fields.length : i + 2));
+      rows.add(
+        fields.sublist(i, i + 2 > fields.length ? fields.length : i + 2),
+      );
     }
 
     return [
@@ -1035,7 +1193,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
     ];
   }
 
-  Widget _priceField({required String hint, required TextEditingController controller}) {
+  Widget _priceField({
+    required String hint,
+    required TextEditingController controller,
+  }) {
     final light = Theme.of(context).brightness == Brightness.light;
     return SizedBox(
       height: BoardCategoryStyle.inputHeight,
@@ -1047,7 +1208,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
           color: Theme.of(context).colorScheme.onSurface,
           fontWeight: FontWeight.w400,
         ),
-        decoration: BoardCategoryStyle.inputDecoration(hint: hint, light: light),
+        decoration: BoardCategoryStyle.inputDecoration(
+          hint: hint,
+          light: light,
+        ),
         onSubmitted: (_) => _applyPriceFilters(),
         onEditingComplete: _applyPriceFilters,
       ),
@@ -1066,6 +1230,11 @@ class _AdsListScreenState extends State<AdsListScreen> {
         12,
       ),
       child: _TwoRowCollapsibleWrap(
+        key: ValueKey(
+          'subs_${_filters['category']}_${_filters['subcategory']}',
+        ),
+        maxCollapsedItems:
+            isConstructionCategory(_filters['category']) ? 40 : 7,
         children: [for (final s in nodes) _subcategoryPill(s, sub)],
       ),
     );
@@ -1090,6 +1259,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
         12,
       ),
       child: _TwoRowCollapsibleWrap(
+        key: ValueKey(
+          'brands_${_filters['category']}_${_filters['subcategory']}',
+        ),
         children: [
           for (final b in _filterBrands)
             _countPill(
@@ -1113,6 +1285,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
         12,
       ),
       child: _TwoRowCollapsibleWrap(
+        key: ValueKey(
+          'models_${_filters['category']}_${_filters['subcategory']}_${_filters['brand']}',
+        ),
         children: [
           for (final m in _modelsToShow)
             _countPill(
@@ -1143,9 +1318,15 @@ class _AdsListScreenState extends State<AdsListScreen> {
   }) {
     final light = Theme.of(context).brightness == Brightness.light;
     final chipBg = light ? Colors.white : const Color(0x0FFFFFFF);
-    final chipBorder = light ? BoardCategoryStyle.pillBorderLight : BoardCategoryStyle.inputBorderDark;
-    final chipCount = light ? BoardCategoryStyle.mutedLight : Colors.white.withValues(alpha: 0.7);
-    final countStr = count is num ? NumberFormat.decimalPattern('ru_RU').format(count) : null;
+    final chipBorder = light
+        ? BoardCategoryStyle.pillBorderLight
+        : BoardCategoryStyle.inputBorderDark;
+    final chipCount = light
+        ? BoardCategoryStyle.mutedLight
+        : Colors.white.withValues(alpha: 0.7);
+    final countStr = count is num
+        ? NumberFormat.decimalPattern('ru_RU').format(count)
+        : null;
 
     return Material(
       color: active ? BoardCategoryStyle.pillActiveBgLight : chipBg,
@@ -1170,7 +1351,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
                 style: TextStyle(
                   fontSize: BoardCategoryStyle.pillFontSize,
                   fontWeight: FontWeight.w600,
-                  color: active ? AppColors.primary : Theme.of(context).colorScheme.onSurface,
+                  color: active
+                      ? AppColors.primary
+                      : Theme.of(context).colorScheme.onSurface,
                 ),
               ),
               if (countStr != null) ...[
@@ -1180,7 +1363,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
                   style: TextStyle(
                     fontSize: BoardCategoryStyle.pillCountFontSize,
                     fontWeight: FontWeight.w700,
-                    color: (active ? AppColors.primary : chipCount).withValues(alpha: active ? 1 : 0.75),
+                    color: (active ? AppColors.primary : chipCount).withValues(
+                      alpha: active ? 1 : 0.75,
+                    ),
                   ),
                 ),
               ],
@@ -1198,22 +1383,35 @@ class _AdsListScreenState extends State<AdsListScreen> {
   ) {
     final theme = Theme.of(context);
     final light = theme.brightness == Brightness.light;
-    if (field.kind == BoardFilterKind.attr
-        || field.kind == BoardFilterKind.volume
-        || field.kind == BoardFilterKind.area
-        || field.kind == BoardFilterKind.floor
-        || field.kind == BoardFilterKind.memory
-        || field.kind == BoardFilterKind.size) {
+    if (field.kind == BoardFilterKind.attr ||
+        field.kind == BoardFilterKind.volume ||
+        field.kind == BoardFilterKind.area ||
+        field.kind == BoardFilterKind.floor ||
+        field.kind == BoardFilterKind.memory ||
+        field.kind == BoardFilterKind.size) {
       return SizedBox(
         height: BoardCategoryStyle.inputHeight,
         child: TextField(
           key: ValueKey('field_${field.key}'),
+          keyboardType:
+              field.kind == BoardFilterKind.area ||
+                  field.kind == BoardFilterKind.floor ||
+                  field.kind == BoardFilterKind.volume
+              ? TextInputType.numberWithOptions(
+                  decimal:
+                      field.kind == BoardFilterKind.area ||
+                      field.kind == BoardFilterKind.volume,
+                )
+              : TextInputType.text,
           style: TextStyle(
             fontSize: BoardCategoryStyle.inputFontSize,
             color: theme.colorScheme.onSurface,
             fontWeight: FontWeight.w400,
           ),
-          decoration: BoardCategoryStyle.inputDecoration(hint: field.label, light: light),
+          decoration: BoardCategoryStyle.inputDecoration(
+            hint: field.label,
+            light: light,
+          ),
           onSubmitted: (v) => _patchFilters((f) => f[field.key] = v.trim()),
         ),
       );
@@ -1222,9 +1420,13 @@ class _AdsListScreenState extends State<AdsListScreen> {
     List<MapEntry<String, String>> options;
     switch (field.kind) {
       case BoardFilterKind.transmission:
-        options = transmissionLabels.entries.map((e) => MapEntry(e.key, e.value)).toList();
+        options = transmissionLabels.entries
+            .map((e) => MapEntry(e.key, e.value))
+            .toList();
       case BoardFilterKind.fuel:
-        options = fuelLabels.entries.map((e) => MapEntry(e.key, e.value)).toList();
+        options = fuelLabels.entries
+            .map((e) => MapEntry(e.key, e.value))
+            .toList();
       case BoardFilterKind.color:
         options = [];
         for (final c in apiColors) {
@@ -1232,7 +1434,12 @@ class _AdsListScreenState extends State<AdsListScreen> {
             final code = '${c['code'] ?? ''}'.trim();
             final label = '${c['label'] ?? ''}'.trim();
             if (code.isNotEmpty) {
-              options.add(MapEntry(code, label.isNotEmpty ? label : (colorLabels[code] ?? code)));
+              options.add(
+                MapEntry(
+                  code,
+                  label.isNotEmpty ? label : (colorLabels[code] ?? code),
+                ),
+              );
             }
           } else {
             final s = '$c'.trim();
@@ -1256,6 +1463,12 @@ class _AdsListScreenState extends State<AdsListScreen> {
         }
       case BoardFilterKind.condition:
         options = [for (final o in deviceConditionOptions) MapEntry(o, o)];
+      case BoardFilterKind.rooms:
+        options = apartmentRoomFilterOptions;
+      case BoardFilterKind.engineVolume:
+        options = engineVolumeFilterOptions;
+      case BoardFilterKind.motoEngineVolume:
+        options = motoEngineVolumeFilterOptions;
       case BoardFilterKind.area:
       case BoardFilterKind.floor:
       case BoardFilterKind.size:
@@ -1269,6 +1482,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
       hint: field.label,
       value: _filters[field.key],
       options: options,
+      wideMenu: field.kind == BoardFilterKind.engineVolume ||
+          field.kind == BoardFilterKind.motoEngineVolume ||
+          field.kind == BoardFilterKind.body ||
+          field.kind == BoardFilterKind.color,
     );
   }
 
@@ -1277,56 +1494,111 @@ class _AdsListScreenState extends State<AdsListScreen> {
     required String hint,
     required String? value,
     required List<MapEntry<String, String>> options,
+    bool wideMenu = false,
   }) {
     final theme = Theme.of(context);
     final light = theme.brightness == Brightness.light;
     final menuBg = light ? Colors.white : AppColors.cardDark;
     final selected = (value ?? '').isNotEmpty ? value : null;
+    final compactLabel =
+        keyId == 'transmission' || keyId == 'fuel' || keyId == 'rooms';
+    final fieldFontSize = compactLabel
+        ? 10.5
+        : BoardCategoryStyle.inputFontSize;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final menuMinW = wideMenu ? (screenW * 0.55).clamp(200.0, 320.0) : 160.0;
+
+    String labelFor(String k) {
+      for (final e in options) {
+        if (e.key == k) return e.value;
+      }
+      return k;
+    }
 
     return SizedBox(
       height: BoardCategoryStyle.inputHeight,
       child: DropdownSearch<String>(
-      key: ValueKey('spec_${keyId}_${options.length}_$selected'),
-      selectedItem: selected,
-      items: (filter, _) async {
-        final q = filter.trim().toLowerCase();
-        return options
-            .where((e) => q.isEmpty || e.value.toLowerCase().contains(q))
-            .map((e) => e.key)
-            .toList();
-      },
-      itemAsString: (k) {
-        for (final e in options) {
-          if (e.key == k) return e.value;
-        }
-        return k;
-      },
-      onSelected: (v) => _patchFilters((f) => f[keyId] = v ?? ''),
-      popupProps: PopupProps.menu(
-        showSearchBox: options.length > 8,
-        menuProps: MenuProps(
-          backgroundColor: menuBg,
-          borderRadius: BorderRadius.circular(12),
+        key: ValueKey('spec_${keyId}_${options.length}_$selected'),
+        selectedItem: selected,
+        items: (filter, _) async {
+          final q = filter.trim().toLowerCase();
+          return options
+              .where((e) => q.isEmpty || e.value.toLowerCase().contains(q))
+              .map((e) => e.key)
+              .toList();
+        },
+        itemAsString: labelFor,
+        onSelected: (v) => _patchFilters((f) => f[keyId] = v ?? ''),
+        popupProps: PopupProps.modalBottomSheet(
+          showSearchBox: options.length > 8,
+          searchFieldProps: TextFieldProps(
+            decoration: InputDecoration(
+              hintText: 'Поиск…',
+              filled: true,
+              fillColor: light ? const Color(0xFFF1F3F5) : Colors.white.withValues(alpha: 0.06),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+          ),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.55,
+            minWidth: menuMinW,
+          ),
+          itemBuilder: (context, item, isDisabled, isSelected) {
+            return ListTile(
+              dense: true,
+              title: Text(
+                labelFor(item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              selected: isSelected,
+            );
+          },
+          modalBottomSheetProps: ModalBottomSheetProps(
+            backgroundColor: menuBg,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+            ),
+          ),
+        ),
+        decoratorProps: DropDownDecoratorProps(
+          baseStyle: TextStyle(
+            color: theme.colorScheme.onSurface,
+            fontSize: fieldFontSize,
+            fontWeight: FontWeight.w400,
+            overflow: TextOverflow.ellipsis,
+          ),
+          decoration:
+              BoardCategoryStyle.inputDecoration(
+                hint: hint,
+                light: light,
+              ).copyWith(
+                hintMaxLines: 1,
+                hintStyle: TextStyle(
+                  color: light
+                      ? BoardCategoryStyle.mutedLight.withValues(alpha: 0.85)
+                      : Colors.white.withValues(alpha: 0.45),
+                  fontSize: fieldFontSize,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
         ),
       ),
-      decoratorProps: DropDownDecoratorProps(
-        baseStyle: TextStyle(
-          color: theme.colorScheme.onSurface,
-          fontSize: BoardCategoryStyle.inputFontSize,
-          fontWeight: FontWeight.w400,
-        ),
-        decoration: BoardCategoryStyle.inputDecoration(hint: hint, light: light),
-      ),
-    ),
     );
   }
 
   Widget _buildAdsSliver(BuildContext context) {
     if (_adsLoading && _ads.isEmpty) {
-      return const SliverFillRemaining(
-        hasScrollBody: false,
-        child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
-      );
+      return const AdsGridSkeleton(itemCount: 6, asSliver: true);
     }
     if (_ads.isEmpty) {
       return SliverFillRemaining(
@@ -1344,9 +1616,7 @@ class _AdsListScreenState extends State<AdsListScreen> {
       );
     }
 
-    return AdListingSliverGrid(
-      ads: _ads.cast<Map<String, dynamic>>(),
-    );
+    return AdListingSliverGrid(ads: _ads.cast<Map<String, dynamic>>());
   }
 
   Widget _buildLoadMoreSliver() {
@@ -1362,7 +1632,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
             child: SizedBox(
               width: 28,
               height: 28,
-              child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primary),
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.primary,
+              ),
             ),
           ),
         ),
@@ -1398,30 +1671,23 @@ class _AdsListScreenState extends State<AdsListScreen> {
 
 /// Чипы в 2 ряда; кнопка «Все» раскрывает остальные.
 class _TwoRowCollapsibleWrap extends StatefulWidget {
-  const _TwoRowCollapsibleWrap({required this.children});
+  const _TwoRowCollapsibleWrap({
+    super.key,
+    required this.children,
+    this.maxCollapsedItems = 7,
+  });
 
   final List<Widget> children;
+  final int maxCollapsedItems;
 
   @override
   State<_TwoRowCollapsibleWrap> createState() => _TwoRowCollapsibleWrapState();
 }
 
 class _TwoRowCollapsibleWrapState extends State<_TwoRowCollapsibleWrap> {
-  static const double _rowHeight = 32;
   static const double _runSpacing = BoardCategoryStyle.pillGap;
-  static const int _maxRows = 2;
-
-  static double get _maxHeight => _rowHeight * _maxRows + _runSpacing * (_maxRows - 1);
 
   bool _expanded = false;
-  final GlobalKey _measureKey = GlobalKey();
-  bool _needsMore = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateNeedsMore());
-  }
 
   @override
   void didUpdateWidget(covariant _TwoRowCollapsibleWrap oldWidget) {
@@ -1430,17 +1696,7 @@ class _TwoRowCollapsibleWrapState extends State<_TwoRowCollapsibleWrap> {
       if (_expanded) {
         setState(() => _expanded = false);
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) => _updateNeedsMore());
     }
-  }
-
-  void _updateNeedsMore() {
-    final ctx = _measureKey.currentContext;
-    if (ctx == null || !mounted) return;
-    final ro = ctx.findRenderObject();
-    if (ro is! RenderBox) return;
-    final needs = ro.size.height > _maxHeight + 1;
-    if (needs != _needsMore) setState(() => _needsMore = needs);
   }
 
   Widget _wrap(List<Widget> children) {
@@ -1455,21 +1711,23 @@ class _TwoRowCollapsibleWrapState extends State<_TwoRowCollapsibleWrap> {
   Widget build(BuildContext context) {
     if (widget.children.isEmpty) return const SizedBox.shrink();
 
+    final maxCollapsed = widget.maxCollapsedItems;
+    final needsMore = widget.children.length > maxCollapsed;
+    final visibleChildren = _expanded
+        ? widget.children
+        : widget.children.take(maxCollapsed).toList();
     final light = Theme.of(context).brightness == Brightness.light;
     final moreBtn = Material(
       color: light ? Colors.white : const Color(0x0FFFFFFF),
       shape: StadiumBorder(
         side: BorderSide(
-          color: light ? BoardCategoryStyle.moreBorderLight : BoardCategoryStyle.inputBorderDark,
+          color: light
+              ? BoardCategoryStyle.moreBorderLight
+              : BoardCategoryStyle.inputBorderDark,
         ),
       ),
       child: InkWell(
-        onTap: _needsMore
-            ? () {
-                setState(() => _expanded = !_expanded);
-                WidgetsBinding.instance.addPostFrameCallback((_) => _updateNeedsMore());
-              }
-            : null,
+        onTap: needsMore ? () => setState(() => _expanded = !_expanded) : null,
         customBorder: const StadiumBorder(),
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -1484,13 +1742,19 @@ class _TwoRowCollapsibleWrapState extends State<_TwoRowCollapsibleWrap> {
                 style: TextStyle(
                   fontSize: BoardCategoryStyle.moreFontSize,
                   fontWeight: FontWeight.w700,
-                  color: light ? BoardCategoryStyle.moreTextLight : Colors.white.withValues(alpha: 0.78),
+                  color: light
+                      ? BoardCategoryStyle.moreTextLight
+                      : Colors.white.withValues(alpha: 0.78),
                 ),
               ),
               Icon(
-                _expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                _expanded
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
                 size: 14,
-                color: light ? BoardCategoryStyle.moreTextLight : Colors.white.withValues(alpha: 0.78),
+                color: light
+                    ? BoardCategoryStyle.moreTextLight
+                    : Colors.white.withValues(alpha: 0.78),
               ),
             ],
           ),
@@ -1501,21 +1765,12 @@ class _TwoRowCollapsibleWrapState extends State<_TwoRowCollapsibleWrap> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Offstage(
-          child: KeyedSubtree(
-            key: _measureKey,
-            child: _wrap(widget.children),
+        _wrap(visibleChildren),
+        if (needsMore)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Center(child: moreBtn),
           ),
-        ),
-        ClipRect(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: _expanded ? double.infinity : _maxHeight,
-            ),
-            child: _wrap(widget.children),
-          ),
-        ),
-        if (_needsMore) Padding(padding: const EdgeInsets.only(top: 6), child: Center(child: moreBtn)),
       ],
     );
   }

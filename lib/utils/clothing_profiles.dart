@@ -1,4 +1,4 @@
-// «Одежда и вещи» — мисли clothingProfiles.js
+// «Одежда и вещи» — доска: Город, Цена, Состояние (бе Размер).
 
 String _norm(String? slug) => (slug ?? '').trim().toLowerCase();
 

@@ -43,6 +43,7 @@ dependencies:
   url_launcher: ^6.3.1
   intl: ^0.19.0
   image_picker: ^1.2.2
+  photo_manager: ^3.7.1
   path_provider: ^2.1.5
   dio: ^5.9.2
   dropdown_search: ^7.0.0
@@ -102,15 +103,19 @@ flutter:
   # see https://flutter.dev/to/font-from-package
 
 flutter_launcher_icons:
-  image_path: assets/images/logo1.png
+  # Аз logo1.png (2160px) — равшан; foreground бо safe-zone то DASRASS бурида нашавад
+  image_path: assets/images/app_icon.png
   remove_alpha_ios: true
   android: true
   ios: true
+  adaptive_icon_background: "#005BFE"
+  adaptive_icon_foreground: assets/images/app_icon_foreground.png
+  adaptive_icon_foreground_inset: 0
   web:
     generate: true
-    image_path: assets/images/logo1.png
+    image_path: assets/images/app_icon.png
     background_color: "#005BFE"
     theme_color: "#005BFE"
   windows:
     generate: true
-    image_path: assets/images/logo1.png
+    image_path: assets/images/app_icon.png

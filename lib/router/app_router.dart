@@ -14,6 +14,7 @@ import '../screens/messages_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/reels_screen.dart';
+import '../services/ad_publish_service.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_scroll_reset.dart';
@@ -23,7 +24,12 @@ import '../widgets/page_scroll_host.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-String _routeKey(GoRouterState state) => state.uri.toString();
+String _routeKey(GoRouterState state) {
+  // /ads?category=… — ҳамон саҳифа; query тағйир → key нав накунем (бе remount).
+  final path = state.uri.path;
+  if (path == '/ads') return '/ads';
+  return state.uri.toString();
+}
 
 Widget _scrollPage(String routeKey, Widget child) {
   return PageScrollHost(routeKey: routeKey, child: child);
@@ -78,10 +84,22 @@ GoRouter createAppRouter(AuthService auth) {
           return DastrassTabShell(navigationShell: navigationShell);
         },
         navigatorContainerBuilder: (context, navigationShell, children) {
-          // Танҳо таби фаъол — суръати кушодан (на ҳамаи 4 экран ҳамзамон).
-          final i = navigationShell.currentIndex;
-          if (i < 0 || i >= children.length) return children.first;
-          return children[i];
+          return ListenableBuilder(
+            listenable: AdPublishService.instance,
+            builder: (context, _) {
+              // Ҳангоми публикация ҳамаи табҳо зинда мемонанд — /add dispose намешавад.
+              if (AdPublishService.instance.isPublishing) {
+                return IndexedStack(
+                  index: navigationShell.currentIndex.clamp(0, children.length - 1),
+                  children: children,
+                );
+              }
+              // Танҳо таби фаъол — суръати кушодан (на ҳамаи экранҳо ҳамзамон).
+              final i = navigationShell.currentIndex;
+              if (i < 0 || i >= children.length) return children.first;
+              return children[i];
+            },
+          );
         },
         branches: [
           StatefulShellBranch(

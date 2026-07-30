@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +25,7 @@ import '../utils/share_text.dart';
 import '../widgets/ad_no_photo_placeholder.dart';
 import '../widgets/progressive_network_image.dart';
 import '../widgets/report_block_sheet.dart';
+import '../widgets/shell_safe_area.dart';
 
 class AdDetailScreen extends StatefulWidget {
   const AdDetailScreen({super.key, required this.id});
@@ -66,14 +67,12 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     if (cached == null || !mounted) return;
     await FavoritesStore.instance.hydrate();
     final idNum = int.tryParse('${cached['id']}') ?? 0;
-    final guestFav = !AuthService.instance.isAuthenticated &&
+    final guestFav =
+        !AuthService.instance.isAuthenticated &&
         FavoritesStore.instance.contains(idNum);
     if (!mounted || _freshLoaded) return;
     setState(() {
-      _ad = {
-        ...cached,
-        if (guestFav) 'is_favorite': true,
-      };
+      _ad = {...cached, if (guestFav) 'is_favorite': true};
       _loading = false;
       _error = null;
     });
@@ -112,13 +111,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       _freshLoaded = true;
       await FavoritesStore.instance.hydrate();
       final idNum = int.tryParse('${ad['id']}') ?? 0;
-      final guestFav = !AuthService.instance.isAuthenticated &&
+      final guestFav =
+          !AuthService.instance.isAuthenticated &&
           FavoritesStore.instance.contains(idNum);
       setState(() {
-        _ad = {
-          ...ad,
-          if (guestFav) 'is_favorite': true,
-        };
+        _ad = {...ad, if (guestFav) 'is_favorite': true};
         _imgIndex = 0;
         _authorAvatarErr = false;
         _loading = false;
@@ -149,7 +146,8 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
           final data = await DastrassApi.instance.ads(params);
           for (final row in data['results'] as List? ?? []) {
             final m = Map<String, dynamic>.from(row as Map);
-            if (!isSimilarAdCandidate(ad, m, strictBrand: strictBrand)) continue;
+            if (!isSimilarAdCandidate(ad, m, strictBrand: strictBrand))
+              continue;
             if (!adHasListingPhoto(m)) continue;
             final id = int.tryParse('${m['id']}') ?? 0;
             if (id > 0) picked[id] = m;
@@ -188,7 +186,8 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     return out;
   }
 
-  String _createdLabel(Map<String, dynamic> ad) => formatTimeAgo('${ad['created_at'] ?? ''}');
+  String _createdLabel(Map<String, dynamic> ad) =>
+      formatTimeAgo('${ad['created_at'] ?? ''}');
 
   int _viewsCount(Map<String, dynamic> ad) {
     final v = ad['views_count'];
@@ -204,13 +203,20 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       if (fav is bool && mounted) {
         setState(() => _ad = {...?_ad, 'is_favorite': fav});
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(fav ? 'Добавлено в избранное' : 'Удалено из избранного')),
+          SnackBar(
+            content: Text(
+              fav ? 'Добавлено в избранное' : 'Удалено из избранного',
+            ),
+          ),
         );
       } else {
         await _load();
       }
     } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _favBusy = false);
     }
@@ -218,7 +224,9 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
 
   Future<void> _requestStory() async {
     if (!AuthService.instance.isAuthenticated) {
-      context.push('/login?redirect=${Uri.encodeComponent('/ads/${widget.id}')}');
+      context.push(
+        '/login?redirect=${Uri.encodeComponent('/ads/${widget.id}')}',
+      );
       return;
     }
     setState(() => _storyBusy = true);
@@ -228,7 +236,10 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       final msg = '${res['message'] ?? 'Заявка отправлена'}';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _storyBusy = false);
     }
@@ -236,7 +247,9 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
 
   Future<void> _openMessage(Map<String, dynamic> ad) async {
     if (!AuthService.instance.isAuthenticated) {
-      context.push('/login?redirect=${Uri.encodeComponent('/ads/${widget.id}')}');
+      context.push(
+        '/login?redirect=${Uri.encodeComponent('/ads/${widget.id}')}',
+      );
       return;
     }
     final phone = '${ad['phone'] ?? ''}'.trim();
@@ -253,7 +266,10 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Сообщение продавцу', style: Theme.of(ctx).textTheme.titleMedium),
+              Text(
+                'Сообщение продавцу',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: input,
@@ -294,7 +310,10 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
         context.go('/messages');
       }
     } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -304,72 +323,79 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     final dark = theme.brightness == Brightness.dark;
     final onBg = theme.colorScheme.onSurface;
     final muted = theme.hintColor;
-    final panelHeadBg = dark ? const Color(0xFF1A2230) : const Color(0xFFF1F3F5);
+    final panelHeadBg = dark
+        ? const Color(0xFF1A2230)
+        : const Color(0xFFF1F3F5);
 
     return Scaffold(
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            )
           : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(_error!, textAlign: TextAlign.center),
-                  ),
-                )
-              : _ad == null
-                  ? const Center(child: Text('Объявление не найдено.'))
-                  : SafeArea(
-                      child: RefreshIndicator(
-                        color: AppColors.primary,
-                        onRefresh: _load,
-                        child: ListView(
-                          padding: const EdgeInsets.only(bottom: 32),
-                          children: [
-                            _buildTopBar(_ad!, muted),
-                            _buildPhotoGallery(_ad!, muted),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _buildHeadRow(_ad!, onBg, muted),
-                                  const SizedBox(height: 10),
-                                  _buildPriceCityRow(_ad!, onBg),
-                                  const SizedBox(height: 14),
-                                  _buildSpecsSection(_ad!, onBg, muted, panelHeadBg),
-                                  const SizedBox(height: 14),
-                                  _buildDescriptionSection(_ad!, onBg, muted, panelHeadBg),
-                                  const SizedBox(height: 14),
-                                  _buildSellerSection(
-                                    _ad!,
-                                    onBg: onBg,
-                                    muted: muted,
-                                    panelHeadBg: panelHeadBg,
-                                    onMessage: () => _openMessage(_ad!),
-                                    onAuthorAvatarError: () => setState(() => _authorAvatarErr = true),
-                                  ),
-                                  if (_related.isNotEmpty) ...[
-                                    const SizedBox(height: 18),
-                                    Text(
-                                      'Похожие',
-                                      style: theme.textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.w800,
-                                        color: onBg,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    AdListingGrid(
-                                      ads: _related,
-                                      shrinkWrap: true,
-                                    ),
-                                  ],
-                                ],
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_error!, textAlign: TextAlign.center),
+              ),
+            )
+          : _ad == null
+          ? const Center(child: Text('Объявление не найдено.'))
+          : ShellSafeArea(
+              child: RefreshIndicator(
+                color: AppColors.primary,
+                onRefresh: _load,
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 32),
+                  children: [
+                    _buildTopBar(_ad!, muted),
+                    _buildPhotoGallery(_ad!, muted),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildHeadRow(_ad!, onBg, muted),
+                          const SizedBox(height: 10),
+                          _buildPriceCityRow(_ad!, onBg),
+                          const SizedBox(height: 14),
+                          _buildSpecsSection(_ad!, onBg, muted, panelHeadBg),
+                          const SizedBox(height: 14),
+                          _buildDescriptionSection(
+                            _ad!,
+                            onBg,
+                            muted,
+                            panelHeadBg,
+                          ),
+                          const SizedBox(height: 14),
+                          _buildSellerSection(
+                            _ad!,
+                            onBg: onBg,
+                            muted: muted,
+                            panelHeadBg: panelHeadBg,
+                            onMessage: () => _openMessage(_ad!),
+                            onAuthorAvatarError: () =>
+                                setState(() => _authorAvatarErr = true),
+                          ),
+                          if (_related.isNotEmpty) ...[
+                            const SizedBox(height: 18),
+                            Text(
+                              'Похожие',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: onBg,
                               ),
                             ),
+                            const SizedBox(height: 10),
+                            AdListingGrid(ads: _related, shrinkWrap: true),
                           ],
-                        ),
+                        ],
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 
@@ -407,8 +433,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
             builder: (shareCtx) => IconButton(
               icon: const Icon(Icons.share_rounded),
               onPressed: () async {
-                final url = '${ApiConfig.publicSiteOrigin}/ads/${ad['id']}';
-                await shareTextFromContext(shareCtx, '${ad['title'] ?? ''}\n$url');
+                final url = ApiConfig.adShareUrl(ad['id']);
+                await shareTextFromContext(
+                  shareCtx,
+                  '${ad['title'] ?? ''}\n$url',
+                );
               },
             ),
           ),
@@ -503,7 +532,9 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                 child: _GalleryArrow(
                   label: '‹',
                   onTap: () {
-                    final prev = _imgIndex == 0 ? slideCount - 1 : _imgIndex - 1;
+                    final prev = _imgIndex == 0
+                        ? slideCount - 1
+                        : _imgIndex - 1;
                     _galleryPageController.animateToPage(
                       prev,
                       duration: const Duration(milliseconds: 220),
@@ -521,7 +552,9 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                 child: _GalleryArrow(
                   label: '›',
                   onTap: () {
-                    final next = _imgIndex >= slideCount - 1 ? 0 : _imgIndex + 1;
+                    final next = _imgIndex >= slideCount - 1
+                        ? 0
+                        : _imgIndex + 1;
                     _galleryPageController.animateToPage(
                       next,
                       duration: const Duration(milliseconds: 220),
@@ -551,7 +584,9 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: active ? Colors.white : Colors.white.withValues(alpha: 0.45),
+                        color: active
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.45),
                       ),
                     ),
                   );
@@ -575,7 +610,12 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
         Expanded(
           child: Text(
             title,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.3, color: onBg),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              height: 1.3,
+              color: onBg,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -605,7 +645,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
-          formatAdListingPrice(ad['price'], '${ad['currency'] ?? ''}', homeStyle: true),
+          formatAdListingPrice(
+            ad['price'],
+            '${ad['currency'] ?? ''}',
+            homeStyle: true,
+          ),
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w800,
@@ -615,7 +659,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
         if (city.isNotEmpty)
           Text(
             city,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: onBg),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: onBg,
+            ),
           ),
       ],
     );
@@ -636,7 +684,14 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Характеристика', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: onBg)),
+        Text(
+          'Характеристика',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: onBg,
+          ),
+        ),
         const SizedBox(height: 8),
         Container(
           width: double.infinity,
@@ -648,7 +703,8 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
           child: Column(
             children: [
               for (var i = 0; i < specs.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: muted.withValues(alpha: 0.25)),
+                if (i > 0)
+                  Divider(height: 1, color: muted.withValues(alpha: 0.25)),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(
@@ -657,7 +713,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                       Expanded(
                         child: Text(
                           specs[i].label,
-                          style: TextStyle(fontSize: 14, color: muted, height: 1.35),
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: muted,
+                            height: 1.35,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -690,11 +750,20 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
     Color muted,
     Color panelBg,
   ) {
-    final desc = stripBodyTypeFromDescription('${ad['description'] ?? ''}');
+    final desc = stripStructuredSpecsFromDescription(
+      stripBodyTypeFromDescription('${ad['description'] ?? ''}'),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Описание', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: onBg)),
+        Text(
+          'Описание',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: onBg,
+          ),
+        ),
         const SizedBox(height: 8),
         Container(
           width: double.infinity,
@@ -748,8 +817,13 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                       imageUrl: avatar,
                       fit: BoxFit.cover,
                       errorWidget: (_, __, ___) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) => onAuthorAvatarError());
-                        return _sellerAvatarFallback(authorName, '${ad['phone'] ?? ''}');
+                        WidgetsBinding.instance.addPostFrameCallback(
+                          (_) => onAuthorAvatarError(),
+                        );
+                        return _sellerAvatarFallback(
+                          authorName,
+                          '${ad['phone'] ?? ''}',
+                        );
                       },
                     )
                   : _sellerAvatarFallback(authorName, '${ad['phone'] ?? ''}'),
@@ -761,11 +835,17 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                 children: [
                   Text(
                     authorName.isEmpty ? 'Продавец' : authorName,
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: onBg),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                      color: onBg,
+                    ),
                   ),
                   if (phone.isNotEmpty)
                     TextButton(
-                      onPressed: () => context.push('/ads?phone=${Uri.encodeComponent(phone)}'),
+                      onPressed: () => context.push(
+                        '/ads?phone=${Uri.encodeComponent(phone)}',
+                      ),
                       style: TextButton.styleFrom(
                         padding: EdgeInsets.zero,
                         minimumSize: Size.zero,
@@ -792,7 +872,10 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                       ),
                       child: Text(
                         phoneLabel.isEmpty ? phone : phoneLabel,
-                        style: TextStyle(fontWeight: FontWeight.w700, color: onBg),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: onBg,
+                        ),
                       ),
                     )
                   : OutlinedButton(
@@ -804,7 +887,9 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
             Expanded(
               child: FilledButton(
                 onPressed: onMessage,
-                style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
                 child: const Text('Написать'),
               ),
             ),
@@ -839,7 +924,8 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       if (s.isNotEmpty) return s.toUpperCase();
     }
     final digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.length >= 2) return digits.substring(digits.length - 2).toUpperCase();
+    if (digits.length >= 2)
+      return digits.substring(digits.length - 2).toUpperCase();
     return '?';
   }
 
@@ -855,7 +941,6 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       ),
     );
   }
-
 }
 
 class _AdImageViewerPage extends StatefulWidget {
@@ -960,7 +1045,8 @@ class _AdImageViewerPageState extends State<_AdImageViewerPage> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                    onPressed: () =>
+                        Navigator.of(context, rootNavigator: true).pop(),
                     icon: Icon(Icons.close_rounded, color: onPhotoBg),
                   ),
                 ],
@@ -1057,7 +1143,11 @@ class _GalleryPlayButton extends StatelessWidget {
           child: const SizedBox(
             width: 56,
             height: 56,
-            child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+            child: Icon(
+              Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 36,
+            ),
           ),
         ),
       ),
@@ -1083,7 +1173,8 @@ class _GalleryInlineVideo extends StatefulWidget {
   State<_GalleryInlineVideo> createState() => _GalleryInlineVideoState();
 }
 
-class _GalleryInlineVideoState extends State<_GalleryInlineVideo> with AutomaticKeepAliveClientMixin {
+class _GalleryInlineVideoState extends State<_GalleryInlineVideo>
+    with AutomaticKeepAliveClientMixin {
   VideoPlayerController? _controller;
   bool _playing = false;
   bool _waitingPlay = false;
@@ -1221,7 +1312,11 @@ class _GalleryInlineVideoState extends State<_GalleryInlineVideo> with Automatic
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.fullscreen_rounded, color: Colors.white, size: 20),
+                        Icon(
+                          Icons.fullscreen_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
                         SizedBox(width: 6),
                         Text(
                           'Полный экран',
@@ -1305,7 +1400,11 @@ class _AdVideoFullscreenPageState extends State<_AdVideoFullscreenPage> {
               left: 4,
               child: IconButton(
                 onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
               ),
             ),
             if (ready)

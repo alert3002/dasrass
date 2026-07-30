@@ -1,5 +1,27 @@
 import 'package:intl/intl.dart';
 
+final _structuredSpecPrefix = RegExp(
+  r'^\s*(?:Состояние|Тип товара|Тип материала|Тип оборудования|Тип|Вид услуги|Вид работ|Вид бизнеса|Вид растения|Вид / порода|Вид|Регион / зона|Регион выезда|Регион|Опыт / стаж|Опыт|Срок выполнения|Срок|Стаж вождения|Маршрут / зона|Район / город|Языки|Память|RAM|Размер|Игрушки|Материал|Цвет|Объём / количество|Объём|Марка / модель|Марка|Модель|Порода|Возраст|Пол|Инструмент|Доход / оборот|Событие|Дата|Кузов|Цена)\s*:',
+  caseSensitive: false,
+);
+
+String stripStructuredSpecsFromDescription(String? description) {
+  var text = (description ?? '').trim();
+  final wpMeta = RegExp(
+    r'---\s*wp-meta\s*---',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (wpMeta != null) {
+    text = text.substring(0, wpMeta.start).trim();
+  }
+  return text
+      .split('\n')
+      .where((line) => !_structuredSpecPrefix.hasMatch(line))
+      .join('\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
 /// Медиа с API часто `http://api.dasrass.com/...` — на Android нужен HTTPS.
 String normalizeMediaUrl(String? raw) {
   var url = (raw ?? '').trim();
@@ -33,7 +55,11 @@ String normalizeMediaUrl(String? raw) {
 }
 
 /// Формат нарх дар рӯйхатҳо: 0 → «договорная», TJS → «c».
-String formatAdListingPrice(dynamic price, String currency, {bool homeStyle = false}) {
+String formatAdListingPrice(
+  dynamic price,
+  String currency, {
+  bool homeStyle = false,
+}) {
   final n = num.tryParse('$price') ?? 0;
   if (n == 0) return 'договорная';
   final cur = currency.trim().toUpperCase();
@@ -56,7 +82,9 @@ String resolveAdImageUrl(Map<String, dynamic> ad) {
     }
     if (first is Map) {
       final m = Map<String, dynamic>.from(first);
-      final u = normalizeMediaUrl('${m['image_url'] ?? m['url'] ?? m['src'] ?? ''}');
+      final u = normalizeMediaUrl(
+        '${m['image_url'] ?? m['url'] ?? m['src'] ?? ''}',
+      );
       if (u.isNotEmpty) return u;
     }
   }
@@ -64,13 +92,17 @@ String resolveAdImageUrl(Map<String, dynamic> ad) {
 }
 
 /// Объявление с фото для ленты и карточек (App Store 2.1(a)).
-bool adHasListingPhoto(Map<String, dynamic> ad) => resolveAdImageUrl(ad).isNotEmpty;
+bool adHasListingPhoto(Map<String, dynamic> ad) =>
+    resolveAdImageUrl(ad).isNotEmpty;
 
 List<Map<String, dynamic>> adsWithListingPhotos(Iterable<dynamic> ads) {
   final out = <Map<String, dynamic>>[];
+  final seen = <String>{};
   for (final item in ads) {
     if (item is! Map) continue;
     final m = Map<String, dynamic>.from(item);
+    final id = '${m['id'] ?? ''}'.trim();
+    if (id.isNotEmpty && !seen.add(id)) continue;
     if (adHasListingPhoto(m)) out.add(m);
   }
   return out;
