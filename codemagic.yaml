@@ -43,14 +43,23 @@ workflows:
         script: flutter pub get
       - name: Set build number from App Store Connect
         script: |
-          LATEST=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID")
+          # TestFlight + App Store — кадоми калонтар; вагарна upload бо duplicate CFBundleVersion меафтад
+          LATEST_TF=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          LATEST_AS=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          LATEST_TF=${LATEST_TF:-0}
+          LATEST_AS=${LATEST_AS:-0}
+          if [ "$LATEST_TF" -gt "$LATEST_AS" ]; then
+            LATEST=$LATEST_TF
+          else
+            LATEST=$LATEST_AS
+          fi
           BUILD_NUM=$((LATEST + 1))
-          echo "Using build number: $BUILD_NUM (previous: $LATEST)"
+          echo "Using build number: $BUILD_NUM (testflight: $LATEST_TF, appstore: $LATEST_AS)"
           echo "BUILD_NUM=$BUILD_NUM" >> $CM_ENV
       - name: Build IPA
         script: |
           flutter build ipa --release \
-            --build-name=1.0.0 \
+            --build-name=1.0.4 \
             --build-number=$BUILD_NUM \
             --dart-define=API_BASE=$API_BASE \
             --export-options-plist=/Users/builder/export_options.plist
