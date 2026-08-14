@@ -164,8 +164,16 @@ bool isElectronicsConditionBoardContext(
   List<String> subcategoryPathSlugs = const [],
 ]) {
   if (!isElectronicsCategory(categorySlug)) return false;
-  final slugs = _buildSlugList(categorySlug, subcategorySlug, subcategoryPathSlugs);
-  return slugs.any(isElectronicsConditionBoardSlug);
+  if (isPhoneListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+    return false;
+  }
+  if (isLaptopListingContext(categorySlug, subcategorySlug, subcategoryPathSlugs)) {
+    return false;
+  }
+  final hasSub = _norm(subcategorySlug).isNotEmpty ||
+      subcategoryPathSlugs.any((s) => _norm(s).isNotEmpty);
+  // Вся остальная электроника: Город, Цена, Состояние.
+  return hasSub;
 }
 
 bool isElectronicsPriceOnlyContext(

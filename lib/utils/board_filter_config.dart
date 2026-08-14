@@ -177,16 +177,7 @@ const _passengerCarBoardFields = [
     kind: BoardFilterKind.engineVolume,
   ),
   BoardFilterField(key: 'body', label: 'Кузов', kind: BoardFilterKind.body),
-  BoardFilterField(
-    key: 'transmission',
-    label: 'Коробка передач',
-    kind: BoardFilterKind.transmission,
-  ),
-  BoardFilterField(
-    key: 'fuel',
-    label: 'Вид топлива',
-    kind: BoardFilterKind.fuel,
-  ),
+  BoardFilterField(key: 'fuel', label: 'Топливо', kind: BoardFilterKind.fuel),
   BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
@@ -223,17 +214,6 @@ const _commercialTransportBoardFields = [
 ];
 
 const _vehicleFullFields = [
-  BoardFilterField(
-    key: 'transmission',
-    label: 'Коробка передач',
-    kind: BoardFilterKind.transmission,
-  ),
-  BoardFilterField(
-    key: 'fuel',
-    label: 'Вид топлива',
-    kind: BoardFilterKind.fuel,
-  ),
-  BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
   BoardFilterField(
     key: 'year_min',
     label: 'Год от',
@@ -324,28 +304,23 @@ const electronicsConditionBoardFields = [
 ];
 
 const _phoneFields = [
-  BoardFilterField(key: 'model', label: 'Модель', kind: BoardFilterKind.model),
   BoardFilterField(key: 'memory', label: 'Память', kind: BoardFilterKind.attr),
   BoardFilterField(key: 'ram', label: 'RAM', kind: BoardFilterKind.attr),
-  BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
 const _phoneAccessoryFields = [
   BoardFilterField(key: 'model', label: 'Модель', kind: BoardFilterKind.model),
-  BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
 const _laptopFields = [
   BoardFilterField(key: 'model', label: 'Модель', kind: BoardFilterKind.model),
   BoardFilterField(key: 'memory', label: 'Память', kind: BoardFilterKind.attr),
-  BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
 const _tabletFields = [
   BoardFilterField(key: 'model', label: 'Модель', kind: BoardFilterKind.model),
   BoardFilterField(key: 'memory', label: 'Память', kind: BoardFilterKind.attr),
   BoardFilterField(key: 'ram', label: 'RAM', kind: BoardFilterKind.attr),
-  BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
 const _childrenBoardFields = [
@@ -522,6 +497,39 @@ List<String> subcategoryPathSlugsFromNodes(List<Map<String, dynamic>> path) {
 }
 
 List<BoardFilterField> getBoardFilterFields(
+  String? categorySlug,
+  String? subcategorySlug, [
+  List<String> subcategoryPathSlugs = const [],
+]) {
+  return _stripRemovedBoardFields(
+    _getBoardFilterFieldsRaw(
+      categorySlug,
+      subcategorySlug,
+      subcategoryPathSlugs,
+    ),
+  );
+}
+
+const _removedBoardFieldKeys = {
+  'transmission',
+  'mileage',
+  'mileage_min',
+  'mileage_max',
+};
+const _removedBoardFieldKinds = {
+  BoardFilterKind.transmission,
+};
+
+List<BoardFilterField> _stripRemovedBoardFields(List<BoardFilterField> fields) =>
+    fields
+        .where(
+          (f) =>
+              !_removedBoardFieldKeys.contains(f.key) &&
+              !_removedBoardFieldKinds.contains(f.kind),
+        )
+        .toList();
+
+List<BoardFilterField> _getBoardFilterFieldsRaw(
   String? categorySlug,
   String? subcategorySlug, [
   List<String> subcategoryPathSlugs = const [],
@@ -721,15 +729,17 @@ bool boardShowsBrandFilters(
     return false;
   }
   if (isPhoneListingContext(
-        categorySlug,
-        subcategorySlug,
-        subcategoryPathSlugs,
-      ) ||
-      isLaptopListingContext(
-        categorySlug,
-        subcategorySlug,
-        subcategoryPathSlugs,
-      )) {
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
+    return false;
+  }
+  if (isLaptopListingContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPathSlugs,
+  )) {
     return true;
   }
   final fields = getBoardFilterFields(

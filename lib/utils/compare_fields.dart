@@ -64,7 +64,9 @@ CompareProfile inferCompareProfile(
   }
   if (isHomeCategory(categorySlug)) return CompareProfile.home;
   if (isConstructionCategory(categorySlug)) return CompareProfile.construction;
-  if (isBusinessCategory(categorySlug)) return CompareProfile.construction;
+  if (isAnimalsCategory(categorySlug) || isBusinessCategory(categorySlug)) {
+    return CompareProfile.construction;
+  }
   if (isCatalogPriceOnlyCategory(categorySlug)) return CompareProfile.catalog;
   if (isServicesCategory(categorySlug)) return CompareProfile.services;
   if (isChildrenCategory(categorySlug)) return CompareProfile.children;
@@ -247,17 +249,21 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
         city(),
       ];
     case CompareProfile.home:
+      // Состояние всегда; Тип/Материал — для мебели (пустые скрываются).
       return [
         price(),
         city(),
         CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
         CompareRow('Тип', (ad) {
           final t = _parseDesc(ad, 'Тип');
-          if (t != '—') return t;
-          return _parseDesc(ad, 'Тип товара');
+          if (t != '—' && t.isNotEmpty) return t;
+          final alt = _parseDesc(ad, 'Тип товара');
+          return (alt == '—' || alt.isEmpty) ? '' : alt;
         }),
-        CompareRow('Цвет', _colorLabelForAd),
-        CompareRow('Материал', (ad) => _parseDesc(ad, 'Материал')),
+        CompareRow('Материал', (ad) {
+          final m = _parseDesc(ad, 'Материал');
+          return (m == '—' || m.isEmpty) ? '' : m;
+        }),
       ];
     case CompareProfile.electronics:
       // Телефон/ноутбук: Память; TV — «—». Бе Тип/Модель.
@@ -293,9 +299,14 @@ List<CompareRow> getCompareRows(CompareProfile profile) {
         price(),
         city(),
         CompareRow('Состояние', (ad) => _parseDesc(ad, 'Состояние')),
-        CompareRow('Размер', (ad) => _parseDesc(ad, 'Размер')),
-        CompareRow('Тип', (ad) => _parseDesc(ad, 'Тип')),
-        CompareRow('Цвет', _colorLabelForAd),
+        CompareRow('Размер', (ad) {
+          final v = _parseDesc(ad, 'Размер');
+          return (v == '—' || v.isEmpty) ? '' : v;
+        }),
+        CompareRow('Тип', (ad) {
+          final v = _parseDesc(ad, 'Тип');
+          return (v == '—' || v.isEmpty) ? '' : v;
+        }),
       ];
     case CompareProfile.realEstate:
       return [
@@ -391,24 +402,6 @@ Map<String, dynamic> _enrichAdForSpecs(Map<String, dynamic> ad) {
 List<CompareRow> _commercialVehicleDetailRows() {
   return [
     CompareRow('Год выпуска', (ad) => '${ad['year'] ?? ''}'.trim()),
-    CompareRow('Тип', (ad) => '${ad['vehicle_type'] ?? ''}'.trim()),
-    CompareRow('Марка', (ad) => '${ad['brand'] ?? ''}'.trim()),
-    CompareRow('Модель', (ad) => '${ad['model'] ?? ''}'.trim()),
-    CompareRow('Цвет', _colorLabelForAdDetail),
-    CompareRow('Пробег', (ad) {
-      final m = int.tryParse('${ad['mileage'] ?? ''}');
-      if (m == null || m <= 0) return '';
-      return '$m км';
-    }),
-    CompareRow('Топливо', (ad) {
-      final f = '${ad['fuel_type'] ?? ''}';
-      return _fuelLabels[f] ?? (f.isEmpty ? '' : f);
-    }),
-    CompareRow('КПП', (ad) {
-      final t = '${ad['transmission'] ?? ''}';
-      return _transLabels[t] ?? (t.isEmpty ? '' : t);
-    }),
-    CompareRow('Грузоподъёмность', (ad) => '${ad['capacity'] ?? ''}'.trim()),
   ];
 }
 
@@ -431,7 +424,6 @@ List<CompareRow> _phoneDetailRows() {
       final cap = '${ad['capacity'] ?? ''}'.trim();
       return cap.isNotEmpty ? cap : _parseSpecLine(ad, 'Память');
     }),
-    CompareRow('Модель', (ad) => '${ad['model'] ?? ''}'.trim()),
     CompareRow('RAM', (ad) => _parseSpecLine(ad, 'RAM')),
     CompareRow('Цвет', _colorLabelForAdDetail),
   ];
@@ -442,8 +434,6 @@ List<CompareRow> _laptopDetailRows() => _phoneDetailRows();
 List<CompareRow> _electronicsConditionDetailRows() {
   return [
     CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние')),
-    CompareRow('Модель', (ad) => '${ad['model'] ?? ''}'.trim()),
-    CompareRow('Цвет', _colorLabelForAdDetail),
   ];
 }
 
@@ -511,17 +501,22 @@ List<CompareRow> _hobbyDetailRows() {
   return [CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние'))];
 }
 
-List<CompareRow> _homeDetailRows() {
+List<CompareRow> _homeDetailRows([String sub = '']) {
+  final s = sub.trim().toLowerCase();
+  final furniture =
+      s == 'mebel' || s.startsWith('mebel-') || s.contains('mebel');
+  if (furniture) {
+    return [
+      CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние')),
+      CompareRow('Тип', (ad) {
+        final t = _parseSpecLine(ad, 'Тип');
+        return t.isNotEmpty ? t : _parseSpecLine(ad, 'Тип товара');
+      }),
+      CompareRow('Материал', (ad) => _parseSpecLine(ad, 'Материал')),
+    ];
+  }
   return [
     CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние')),
-    CompareRow('Тип товара', (ad) => _parseSpecLine(ad, 'Тип товара')),
-    CompareRow('Тип', (ad) => _parseSpecLine(ad, 'Тип')),
-    CompareRow('Цвет', (ad) {
-      final fromField = _colorLabelForAdDetail(ad);
-      if (fromField.isNotEmpty) return fromField;
-      return _parseSpecLine(ad, 'Цвет');
-    }),
-    CompareRow('Материал', (ad) => _parseSpecLine(ad, 'Материал')),
   ];
 }
 
@@ -539,9 +534,6 @@ List<CompareRow> _childrenDetailRows() {
 List<CompareRow> _clothingAccessoryDetailRows() {
   return [
     CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние')),
-    CompareRow('Тип', (ad) => _parseSpecLine(ad, 'Тип')),
-    CompareRow('Модель / бренд', (ad) => '${ad['model'] ?? ''}'.trim()),
-    CompareRow('Цвет', _colorLabelForAdDetail),
   ];
 }
 
@@ -560,14 +552,12 @@ List<CompareRow> _clothingDetailRows() {
   ];
 }
 
+List<CompareRow> _clothingConditionOnlyDetailRows() =>
+    _clothingAccessoryDetailRows();
+
 List<CompareRow> _electronicsSimpleDetailRows() {
   return [
-    CompareRow('Модель', (ad) => '${ad['model'] ?? ''}'.trim()),
-    CompareRow('Память', (ad) {
-      final cap = '${ad['capacity'] ?? ''}'.trim();
-      return cap.isEmpty ? '' : cap;
-    }),
-    CompareRow('Цвет', _colorLabelForAdDetail),
+    CompareRow('Состояние', (ad) => _parseSpecLine(ad, 'Состояние')),
   ];
 }
 
@@ -595,20 +585,6 @@ List<CompareRow> _apartmentDetailRows() {
 List<CompareRow> _motoVehicleDetailRows() {
   return [
     CompareRow('Год выпуска', (ad) => '${ad['year'] ?? ''}'.trim()),
-    CompareRow('Цвет', _colorLabelForAdDetail),
-    CompareRow('Пробег', (ad) {
-      final m = int.tryParse('${ad['mileage'] ?? ''}');
-      if (m == null || m <= 0) return '';
-      return '$m км';
-    }),
-    CompareRow('Топливо', (ad) {
-      final f = '${ad['fuel_type'] ?? ''}';
-      return _fuelLabels[f] ?? (f.isEmpty ? '' : f);
-    }),
-    CompareRow('КПП', (ad) {
-      final t = '${ad['transmission'] ?? ''}';
-      return _transLabels[t] ?? (t.isEmpty ? '' : t);
-    }),
     CompareRow('Объём', (ad) => '${ad['capacity'] ?? ''}'.trim()),
   ];
 }
@@ -649,18 +625,21 @@ List<({String label, String value})> getAdDetailSpecs(Map<String, dynamic> ad) {
     rows = const <CompareRow>[];
   } else if (isBusinessCategory(cat)) {
     rows = const <CompareRow>[];
+  } else if (isAnimalsCategory(cat)) {
+    rows = const <CompareRow>[];
   } else if (isHobbyCategory(cat)) {
     rows = _hobbyDetailRows();
   } else if (isCatalogAdContext(cat, sub)) {
     rows = _catalogDetailRows();
   } else if (isHomeAdContext(cat, sub)) {
-    rows = _homeDetailRows();
+    rows = _homeDetailRows(sub);
   } else if (isChildrenBoardContext(cat, sub)) {
     rows = _childrenDetailRows();
-  } else if (isClothingAccessoryBoardContext(cat, sub)) {
-    rows = _clothingAccessoryDetailRows();
   } else if (isClothingBoardContext(cat, sub)) {
     rows = _clothingDetailRows();
+  } else if (isClothingSimpleBoardContext(cat, sub) ||
+      isClothingAccessoryBoardContext(cat, sub)) {
+    rows = _clothingConditionOnlyDetailRows();
   } else if (isPassengerCarContext(cat, sub)) {
     rows = _passengerCarDetailRows();
   } else if (isCommercialTransportContext(cat, sub)) {

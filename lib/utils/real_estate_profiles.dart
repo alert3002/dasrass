@@ -104,7 +104,6 @@ bool isBoardPriceOnlyContext(
 ]) {
   return isCityPriceOnlyBoardContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
       isRealEstatePriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
-      isElectronicsPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
       isWorkPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
       isServicesPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||
       isConstructionPriceOnlyContext(categorySlug, subcategorySlug, subcategoryPathSlugs) ||

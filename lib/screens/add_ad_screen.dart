@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../utils/add_ad_category_order.dart';
 import '../utils/ad_field_config.dart';
 import '../utils/ad_form_payload.dart';
+import '../utils/category_tree.dart' show dedupeSubcategorySiblings;
 import '../utils/color_catalog.dart';
 import '../utils/local_video_preview.dart';
 import '../utils/locality_label.dart';
@@ -52,7 +53,7 @@ List<dynamic> _catGetChildrenForPath(List<dynamic>? rootNodes, List<String> slug
     if (found == null) return const [];
     nodes = found['children'] as List<dynamic>? ?? const [];
   }
-  return nodes;
+  return dedupeSubcategorySiblings(nodes);
 }
 
 bool _catIsLeafSlug(List<dynamic>? rootNodes, String slug) {
@@ -1037,7 +1038,7 @@ class _AddAdScreenState extends State<AddAdScreen> {
 
   Widget _buildSubcategoryDropdowns(ThemeData theme) {
     final roots = _subRoots ?? const <dynamic>[];
-    final l1 = roots;
+    final l1 = dedupeSubcategorySiblings(roots);
     final l2 = _subPath.isNotEmpty ? _catGetChildrenForPath(roots, [_subPath[0]]) : const <dynamic>[];
     final l3 = _subPath.length >= 2 ? _catGetChildrenForPath(roots, _subPath.take(2).toList()) : const <dynamic>[];
 

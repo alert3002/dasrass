@@ -1,5 +1,45 @@
 // Дарахти категория / подкатегория — мисли frontend categoryTree.js ва AdsBoard.jsx.
 
+String _normalizeSubcategoryNameKey(String? name) {
+  return (name ?? '')
+      .trim()
+      .toLowerCase()
+      .replaceAll('ё', 'е')
+      .replaceAll('селхоз', 'сельхоз')
+      .replaceAll('техика', 'техника')
+      .replaceAll('строителная', 'строительная')
+      .replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// Убрать дубли siblings с одним именем (опечатки / повторный импорт).
+List<dynamic> dedupeSubcategorySiblings(List<dynamic>? nodes) {
+  final list = nodes ?? const <dynamic>[];
+  final best = <String, Map<String, dynamic>>{};
+  final order = <String>[];
+  for (final raw in list) {
+    final n = Map<String, dynamic>.from(raw as Map);
+    final key = _normalizeSubcategoryNameKey('${n['name']}');
+    if (key.isEmpty) continue;
+    if (!best.containsKey(key)) {
+      best[key] = n;
+      order.add(key);
+      continue;
+    }
+    final cur = best[key]!;
+    final curAds = (cur['ads_count'] is num) ? (cur['ads_count'] as num).toInt() : 0;
+    final newAds = (n['ads_count'] is num) ? (n['ads_count'] as num).toInt() : 0;
+    final curSlug = '${cur['slug'] ?? ''}';
+    final newSlug = '${n['slug'] ?? ''}';
+    final preferNew = newAds > curAds ||
+        (newAds == curAds && newSlug.length < curSlug.length) ||
+        (newAds == curAds &&
+            newSlug.length == curSlug.length &&
+            (int.tryParse('${n['id']}') ?? 0) > (int.tryParse('${cur['id']}') ?? 0));
+    if (preferNew) best[key] = n;
+  }
+  return [for (final k in order) best[k]!];
+}
+
 Map<String, dynamic>? categoryFindNodeBySlug(List<dynamic>? nodes, String slug) {
   if (slug.isEmpty || nodes == null) return null;
   for (final raw in nodes) {
@@ -67,7 +107,7 @@ List<dynamic> categoryGetChildrenForPath(List<dynamic>? rootNodes, List<String> 
     if (found == null) return const [];
     nodes = found['children'] as List<dynamic>? ?? const [];
   }
-  return nodes;
+  return dedupeSubcategorySiblings(nodes);
 }
 
 bool categoryIsLeafSlug(List<dynamic>? rootNodes, String slug) {

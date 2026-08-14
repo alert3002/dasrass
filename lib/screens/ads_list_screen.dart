@@ -403,16 +403,18 @@ class _AdsListScreenState extends State<AdsListScreen> {
 
   List<dynamic> get _visibleSubcategoryNodes {
     final sub = _filters['subcategory'] ?? '';
-    if (sub.isEmpty) return _rootSubcategories;
+    if (sub.isEmpty) return dedupeSubcategorySiblings(_rootSubcategories);
     final current = categoryFindNodeBySlug(_rootSubcategories, sub);
     final children = current?['children'] as List<dynamic>? ?? const [];
-    if (children.isNotEmpty) return children;
+    if (children.isNotEmpty) return dedupeSubcategorySiblings(children);
     final path = _subcategoryPath;
     if (path.length > 1) {
       final parent = path[path.length - 2];
-      return parent['children'] as List<dynamic>? ?? const [];
+      return dedupeSubcategorySiblings(
+        parent['children'] as List<dynamic>? ?? const [],
+      );
     }
-    return _rootSubcategories;
+    return dedupeSubcategorySiblings(_rootSubcategories);
   }
 
   List<Map<String, dynamic>> get _filteredVisibleSubNodes {

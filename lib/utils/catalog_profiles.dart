@@ -1,4 +1,4 @@
-// Животные и растения; Все для бизнеса (без характеристик); Хобби — мисли catalogProfiles.js
+// Животные и растения (бе характеристик); Все для бизнеса (бе характеристик); Хобби — мисли catalogProfiles.js
 
 const animalsCategorySlug = 'zhivotnye-i-rasteniya';
 const businessCategorySlug = 'vse-dlya-biznes';

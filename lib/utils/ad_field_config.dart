@@ -9,6 +9,7 @@ import 'passenger_car.dart';
 import 'real_estate_profiles.dart';
 import 'services_profiles.dart';
 import 'transport_profiles.dart';
+import 'work_profiles.dart';
 import 'board_filter_config.dart'
     show engineVolumeFilterOptions, motoEngineVolumeFilterOptions;
 
@@ -114,10 +115,8 @@ class AdDynamicField {
 List<String> adFieldYearOptions() =>
     List.generate(31, (i) => '${DateTime.now().year - i}');
 
-const _fuelOptions = ['Дизель', 'Бензин', 'Газ', 'Электро', 'Гибрид'];
-const _transOptions = ['Механика', 'Автомат', 'Робот'];
 const _passengerRedundant = {'type', 'brand', 'model'};
-const _motoRedundant = {'type', 'brand', 'model'};
+const _removedPublishFieldKeys = {'color', 'mileage', 'fuel', 'transmission'};
 
 List<AdDynamicField> _transportCommonFields(List<String> colorOptions) => [
   AdDynamicField.select('year', 'Год выпуска', true, adFieldYearOptions()),
@@ -134,37 +133,39 @@ List<AdDynamicField> _transportCommonFields(List<String> colorOptions) => [
     placeholder: 'Mercedes-Benz, MAN, Volvo',
   ),
   AdDynamicField.text('model', 'Модель', true, placeholder: 'Actros, TGX, FH'),
-  AdDynamicField.select('color', 'Цвет', true, colorOptions),
-  AdDynamicField.number('mileage', 'Пробег, км', true, placeholder: '250000'),
-  AdDynamicField.select('fuel', 'Топливо', true, _fuelOptions),
-  AdDynamicField.select('transmission', 'КПП', true, _transOptions),
 ];
 
 List<AdDynamicField> _passengerCarFields(List<String> colorOptions) => [
   AdDynamicField.select('year', 'Год выпуска', true, adFieldYearOptions()),
-  AdDynamicField.select('color', 'Цвет', true, colorOptions),
-  AdDynamicField.number('mileage', 'Пробег, км', true, placeholder: '250000'),
-  AdDynamicField.select('fuel', 'Топливо', true, _fuelOptions),
-  AdDynamicField.select('transmission', 'КПП', true, _transOptions),
   AdDynamicField.select(
     'capacity',
     'Объём двигателя',
     true,
     engineVolumeOptionLabels,
   ),
+  AdDynamicField.select(
+    'color',
+    'Цвет',
+    true,
+    colorOptions,
+    section: AdFieldSection.characteristics,
+  ),
 ];
 
-List<AdDynamicField> _motoFields(List<String> colorOptions) => [
-  AdDynamicField.select('year', 'Год выпуска', true, adFieldYearOptions()),
-  AdDynamicField.select('color', 'Цвет', true, colorOptions),
-  AdDynamicField.number('mileage', 'Пробег, км', true, placeholder: '250000'),
-  AdDynamicField.select('fuel', 'Топливо', true, _fuelOptions),
-  AdDynamicField.select('transmission', 'КПП', true, _transOptions),
+List<AdDynamicField> _motoFields() => [
+  AdDynamicField.select(
+    'year',
+    'Год выпуска',
+    true,
+    adFieldYearOptions(),
+    section: AdFieldSection.characteristics,
+  ),
   AdDynamicField.select(
     'capacity',
     'Объём двигателя',
     true,
     motoEngineVolumeOptionLabels,
+    section: AdFieldSection.characteristics,
   ),
 ];
 
@@ -188,49 +189,19 @@ Map<String, List<AdDynamicField>> _categoryFields(List<String> colors) => {
     AdDynamicField.number('area', 'Площадь, м²', false, placeholder: '65'),
   ],
   'elektronika': [
-    AdDynamicField.text(
-      'model',
-      'Модель',
-      false,
-      placeholder: 'iPhone 15, Samsung A54…',
-    ),
-    AdDynamicField.text('memory', 'Память', false, placeholder: '128 ГБ'),
-    AdDynamicField.text('ram', 'RAM', false, placeholder: '8 ГБ'),
-    AdDynamicField.select('color', 'Цвет', false, colors),
     AdDynamicField.select('condition', 'Состояние', false, const [
       'Новый',
       'Б/у',
     ]),
   ],
-  'rabota': [
-    AdDynamicField.text('experience', 'Стаж', false, placeholder: 'от 1 года'),
-    AdDynamicField.text(
-      'salary',
-      'Зарплата',
-      false,
-      placeholder: '3000 сомони',
-    ),
-    AdDynamicField.text(
-      'services',
-      'Услуги',
-      false,
-      placeholder: 'Полный день, удалённо',
-    ),
-    AdDynamicField.text('type', 'Тип', false, placeholder: 'Вакансия, резюме'),
-  ],
+  // Работа: только город, цена, описание.
+  'rabota': <AdDynamicField>[],
 };
 
 Map<String, List<AdDynamicField>> _subcategoryFields(List<String> colors) => {
   'telefony': [
-    AdDynamicField.text(
-      'model',
-      'Модель',
-      false,
-      placeholder: 'TECNO Spark, iPhone…',
-    ),
     AdDynamicField.text('memory', 'Память', false, placeholder: '256 ГБ'),
     AdDynamicField.text('ram', 'RAM', false, placeholder: '8 ГБ'),
-    AdDynamicField.select('color', 'Цвет', false, colors),
   ],
   'avtobusy': [
     AdDynamicField.number('seats', 'Количество мест', true, placeholder: '45'),
@@ -268,23 +239,12 @@ Map<String, List<AdDynamicField>> _subcategoryFields(List<String> colors) => {
   ],
 };
 
-List<AdDynamicField> _commercialFields(List<String> colors) => [
-  ..._transportCommonFields(colors).map(
-    (f) => AdDynamicField(
-      key: f.key,
-      label: f.label,
-      type: f.type,
-      required: f.required,
-      options: f.options,
-      placeholder: f.placeholder,
-      section: AdFieldSection.characteristics,
-    ),
-  ),
-  AdDynamicField.text(
-    'capacity',
-    'Грузоподъёмность',
-    false,
-    placeholder: '20 т',
+List<AdDynamicField> _commercialFields() => [
+  AdDynamicField.select(
+    'year',
+    'Год выпуска',
+    true,
+    adFieldYearOptions(),
     section: AdFieldSection.characteristics,
   ),
 ];
@@ -306,6 +266,43 @@ List<AdDynamicField> applyColorOptions(
 }
 
 List<AdDynamicField> getDynamicFields(
+  String categorySlug,
+  String subcategorySlug, {
+  List<String> subcategoryPath = const [],
+  String subcategoryFullPath = '',
+  List<String> colorOptions = const [],
+}) {
+  final path = subcategoryPath;
+  final allowColor =
+      isPhoneListingContext(categorySlug, subcategorySlug, path) ||
+      isPassengerCarContext(categorySlug, subcategorySlug, path) ||
+      subcategoryFullPath.toLowerCase().contains('легков') ||
+      subcategoryFullPath.toLowerCase().contains('legkovoy');
+
+  return _stripRemovedPublishFields(
+    _getDynamicFieldsRaw(
+      categorySlug,
+      subcategorySlug,
+      subcategoryPath: subcategoryPath,
+      subcategoryFullPath: subcategoryFullPath,
+      colorOptions: colorOptions,
+    ),
+    allowColor: allowColor,
+  );
+}
+
+List<AdDynamicField> _stripRemovedPublishFields(
+  List<AdDynamicField> fields, {
+  bool allowColor = false,
+}) =>
+    fields
+        .where((f) {
+          if (f.key == 'color') return allowColor;
+          return !_removedPublishFieldKeys.contains(f.key);
+        })
+        .toList();
+
+List<AdDynamicField> _getDynamicFieldsRaw(
   String categorySlug,
   String subcategorySlug, {
   List<String> subcategoryPath = const [],
@@ -373,12 +370,12 @@ List<AdDynamicField> getDynamicFields(
     subcategorySlug,
     path,
   );
-  final clothingAccessoryBoard = isClothingAccessoryBoardContext(
+  final clothingBoard = isClothingBoardContext(
     categorySlug,
     subcategorySlug,
     path,
   );
-  final clothingBoard = isClothingBoardContext(
+  final clothingSimpleBoard = isClothingSimpleBoardContext(
     categorySlug,
     subcategorySlug,
     path,
@@ -404,9 +401,21 @@ List<AdDynamicField> getDynamicFields(
     subcategorySlug,
     path,
   );
+  final workPriceOnly = isWorkPriceOnlyContext(
+    categorySlug,
+    subcategorySlug,
+    path,
+  );
 
   if (commercial)
-    return applyColorOptions(_commercialFields(colorOptions), colorOptions);
+    return _commercialFields();
+
+  // Работа: только город, цена, описание.
+  if (workPriceOnly) return const [];
+
+  // Мото: только Год + Объём (город/цена — в основной форме).
+  if (moto) return _motoFields();
+
   if (apartmentListing) {
     return [
       AdDynamicField.number(
@@ -444,13 +453,6 @@ List<AdDynamicField> getDynamicFields(
         'Память',
         true,
         placeholder: '128 ГБ',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.text(
-        'model',
-        'Модель',
-        true,
-        placeholder: 'iPhone 15, Galaxy A54…',
         section: AdFieldSection.characteristics,
       ),
       AdDynamicField.text(
@@ -505,28 +507,14 @@ List<AdDynamicField> getDynamicFields(
       ),
     ], colorOptions);
   }
-  // TV, аксессуары, умный дом и т.п. — без Память/RAM и без «Тип».
-  if (electronicsConditionBoard) {
-    return applyColorOptions([
+  // TV, аксессуары, планшеты, ПК и т.п. — только Состояние.
+  if (electronicsConditionBoard || electronicsPriceOnly) {
+    return [
       AdDynamicField.select('condition', 'Состояние', true, const [
         'Новый',
         'Б/у',
       ], section: AdFieldSection.characteristics),
-      AdDynamicField.text(
-        'model',
-        'Модель',
-        true,
-        placeholder: 'Марка и модель',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.select(
-        'color',
-        'Цвет',
-        false,
-        colorOptions,
-        section: AdFieldSection.characteristics,
-      ),
-    ], colorOptions);
+    ];
   }
   if (childrenBoard) {
     return applyColorOptions([
@@ -560,35 +548,6 @@ List<AdDynamicField> getDynamicFields(
   }
   if (catalogPriceOnly) {
     return getCatalogCharacteristicFields(categorySlug, subcategorySlug, path);
-  }
-  if (clothingAccessoryBoard) {
-    return applyColorOptions([
-      AdDynamicField.select('condition', 'Состояние', true, const [
-        'Новый',
-        'Б/у',
-      ], section: AdFieldSection.characteristics),
-      AdDynamicField.text(
-        'type',
-        'Тип',
-        false,
-        placeholder: 'Шарф, шапка, часы…',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.text(
-        'model',
-        'Модель / бренд',
-        false,
-        placeholder: 'Casio, Pandora…',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.select(
-        'color',
-        'Цвет',
-        false,
-        colorOptions,
-        section: AdFieldSection.characteristics,
-      ),
-    ], colorOptions);
   }
   if (clothingBoard) {
     return applyColorOptions([
@@ -626,41 +585,13 @@ List<AdDynamicField> getDynamicFields(
       ),
     ], colorOptions);
   }
-  if (electronicsPriceOnly) {
-    return applyColorOptions([
-      AdDynamicField.text(
-        'model',
-        'Модель',
-        false,
-        placeholder: 'iPhone 15, Samsung A54…',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.text(
-        'memory',
-        'Память',
-        false,
-        placeholder: '128 ГБ',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.text(
-        'ram',
-        'RAM',
-        false,
-        placeholder: '8 ГБ',
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.select(
-        'color',
-        'Цвет',
-        false,
-        colorOptions,
-        section: AdFieldSection.characteristics,
-      ),
-      AdDynamicField.select('condition', 'Состояние', false, const [
+  if (clothingSimpleBoard) {
+    return [
+      AdDynamicField.select('condition', 'Состояние', true, const [
         'Новый',
         'Б/у',
       ], section: AdFieldSection.characteristics),
-    ], colorOptions);
+    ];
   }
   if (partsOnly || simpleTransport || realEstatePriceOnly) return const [];
 
@@ -674,19 +605,6 @@ List<AdDynamicField> getDynamicFields(
     }).toList();
     final keys = hiddenMerged.map((f) => f.key).toSet();
     final extra = pFields.where((f) => !keys.contains(f.key));
-    return applyColorOptions([...hiddenMerged, ...extra], colorOptions);
-  }
-
-  if (moto) {
-    final mFields = _motoFields(colorOptions);
-    final engineCap = mFields.firstWhere((f) => f.key == 'capacity');
-    final hiddenMerged = merged.map((f) {
-      if (_motoRedundant.contains(f.key)) return f.copyWith(hidden: true);
-      if (f.key == 'capacity') return engineCap;
-      return f;
-    }).toList();
-    final keys = hiddenMerged.map((f) => f.key).toSet();
-    final extra = mFields.where((f) => !keys.contains(f.key));
     return applyColorOptions([...hiddenMerged, ...extra], colorOptions);
   }
 
@@ -790,40 +708,37 @@ String _resolveHomeSubSlug(String subcategorySlug, List<String> path) {
   );
 }
 
+bool _isFurnitureSlug(String slug) {
+  final s = _normSlug(slug);
+  return s == 'mebel' || s.startsWith('mebel-') || s.contains('mebel');
+}
+
+bool _isFurnitureContext(String subcategorySlug, List<String> path) {
+  final slugs = <String>{
+    if (_normSlug(subcategorySlug).isNotEmpty) _normSlug(subcategorySlug),
+    ...path.map(_normSlug).where((s) => s.isNotEmpty),
+    if (_normSlug(_resolveHomeSubSlug(subcategorySlug, path)).isNotEmpty)
+      _normSlug(_resolveHomeSubSlug(subcategorySlug, path)),
+  };
+  return slugs.any(_isFurnitureSlug);
+}
+
 List<AdDynamicField> getHomeCharacteristicFields(
   String categorySlug,
   String subcategorySlug,
   List<String> path,
 ) {
-  const colors = [
-    'Белый',
-    'Чёрный',
-    'Серый',
-    'Коричневый',
-    'Бежевый',
-    'Синий',
-    'Зелёный',
-    'Красный',
-    'Другой',
+  final conditionOnly = [
+    AdDynamicField.select('condition', 'Состояние', true, const [
+      'Новый',
+      'Б/у',
+    ], section: _char),
   ];
   if (!isHomeCategory(categorySlug)) {
-    return [
-      AdDynamicField.select('condition', 'Состояние', true, const [
-        'Новый',
-        'Б/у',
-      ], section: _char),
-      AdDynamicField.text(
-        'type',
-        'Тип товара',
-        true,
-        placeholder: 'Диван, холодильник',
-        section: _char,
-      ),
-      AdDynamicField.select('color', 'Цвет', false, colors, section: _char),
-    ];
+    return conditionOnly;
   }
-  final g = _normSlug(_resolveHomeSubSlug(subcategorySlug, path));
-  if (g == 'mebel' || g.startsWith('mebel-')) {
+  // Мебель и все подразделы — без изменений.
+  if (_isFurnitureContext(subcategorySlug, path)) {
     return [
       AdDynamicField.select('condition', 'Состояние', true, const [
         'Новый',
@@ -843,23 +758,10 @@ List<AdDynamicField> getHomeCharacteristicFields(
         placeholder: 'Дерево, ЛДСП…',
         section: _char,
       ),
-      AdDynamicField.select('color', 'Цвет', false, colors, section: _char),
     ];
   }
-  return [
-    AdDynamicField.select('condition', 'Состояние', true, const [
-      'Новый',
-      'Б/у',
-    ], section: _char),
-    AdDynamicField.text(
-      'type',
-      'Тип товара',
-      true,
-      placeholder: 'Диван, холодильник',
-      section: _char,
-    ),
-    AdDynamicField.select('color', 'Цвет', false, colors, section: _char),
-  ];
+  // Остальные подкатегории: только Состояние.
+  return conditionOnly;
 }
 
 List<AdDynamicField> getConstructionCharacteristicFields(
@@ -885,6 +787,10 @@ List<AdDynamicField> getCatalogCharacteristicFields(
   String subcategorySlug,
   List<String> path,
 ) {
+  if (isAnimalsCategory(categorySlug)) {
+    // «Животные и растения»: только Город + Цена.
+    return const [];
+  }
   if (isBusinessCategory(categorySlug)) {
     // «Все для бизнеса»: характеристик нет — всё в свободном Описание.
     return const [];
@@ -896,9 +802,6 @@ List<AdDynamicField> getCatalogCharacteristicFields(
         'Б/у',
       ], section: _char),
     ];
-  }
-  if (isAnimalsCategory(categorySlug)) {
-    return _animalCharacteristicFields(subcategorySlug, path);
   }
   return [
     AdDynamicField.select('condition', 'Состояние', true, const [
@@ -913,116 +816,6 @@ List<AdDynamicField> getCatalogCharacteristicFields(
       section: _char,
     ),
   ];
-}
-
-String _resolveAnimalsSubSlug(String subcategorySlug, List<String> path) {
-  final slugs = <String>{
-    if (_normSlug(subcategorySlug).isNotEmpty) _normSlug(subcategorySlug),
-    ...path.map(_normSlug).where((s) => s.isNotEmpty),
-  }.toList();
-  return slugs.isEmpty ? '' : slugs.first;
-}
-
-String _matchAnimalsGroup(String slug) {
-  final s = _normSlug(slug);
-  if (s.contains('uteryann') || s == 'otdam-darom') return 'lost';
-  if (s.contains('rasten') || s.contains('sadovye') || s.contains('komnatnye')) {
-    return 'plant';
-  }
-  if (s.contains('korm') ||
-      s.contains('tovary-dlya-zhivot') ||
-      s.contains('akvarium') ||
-      s.contains('pchelovod')) {
-    return 'supply';
-  }
-  if (s.contains('sobak') ||
-      s.contains('koshk') ||
-      s.contains('krolik') ||
-      s.contains('ptits') ||
-      s.contains('vyazk') ||
-      s.contains('selhoz') ||
-      s.contains('drugie-zhivot')) {
-    return 'pet';
-  }
-  return 'default';
-}
-
-/// Животные и растения — без «Состояние».
-List<AdDynamicField> _animalCharacteristicFields(
-  String subcategorySlug,
-  List<String> path,
-) {
-  final sub = _resolveAnimalsSubSlug(subcategorySlug, path);
-  switch (_matchAnimalsGroup(sub)) {
-    case 'pet':
-      return [
-        AdDynamicField.text(
-          'breed',
-          'Порода',
-          true,
-          placeholder: 'Лабрадор, персидская…',
-          section: _char,
-        ),
-        AdDynamicField.text(
-          'age',
-          'Возраст',
-          false,
-          placeholder: '2 года, 6 месяцев',
-          section: _char,
-        ),
-        AdDynamicField.select('gender', 'Пол', false, const [
-          'Самец',
-          'Самка',
-        ], section: _char),
-      ];
-    case 'plant':
-      return [
-        AdDynamicField.text(
-          'type',
-          'Вид растения',
-          true,
-          placeholder: 'Фикус, розы, томаты…',
-          section: _char,
-        ),
-      ];
-    case 'supply':
-      return [
-        AdDynamicField.text(
-          'type',
-          'Тип товара',
-          true,
-          placeholder: 'Корм, аквариум, клетка…',
-          section: _char,
-        ),
-      ];
-    case 'lost':
-      return [
-        AdDynamicField.text(
-          'type',
-          'Вид / порода',
-          true,
-          placeholder: 'Кот, собака…',
-          section: _char,
-        ),
-        AdDynamicField.text(
-          'age',
-          'Возраст',
-          false,
-          placeholder: 'примерный возраст',
-          section: _char,
-        ),
-      ];
-    default:
-      return [
-        AdDynamicField.text(
-          'type',
-          'Тип',
-          true,
-          placeholder: 'Укажите вид',
-          section: _char,
-        ),
-      ];
-  }
 }
 
 const homeSpecLabels = <String, String>{
