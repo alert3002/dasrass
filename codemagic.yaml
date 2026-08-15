@@ -59,7 +59,7 @@ workflows:
       - name: Build IPA
         script: |
           flutter build ipa --release \
-            --build-name=1.0.6 \
+            --build-name=1.0.7 \
             --build-number=$BUILD_NUM \
             --dart-define=API_BASE=$API_BASE \
             --export-options-plist=/Users/builder/export_options.plist
