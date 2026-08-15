@@ -11,7 +11,11 @@ import 'services_profiles.dart';
 import 'transport_profiles.dart';
 import 'work_profiles.dart';
 import 'board_filter_config.dart'
-    show engineVolumeFilterOptions, motoEngineVolumeFilterOptions;
+    show
+        engineVolumeFilterOptions,
+        motoEngineVolumeFilterOptions,
+        fuelLabels,
+        transmissionLabels;
 
 final engineVolumeOptionLabels = [
   for (final e in engineVolumeFilterOptions) e.value,
@@ -143,6 +147,27 @@ List<AdDynamicField> _passengerCarFields(List<String> colorOptions) => [
     true,
     engineVolumeOptionLabels,
   ),
+  AdDynamicField.number(
+    'mileage',
+    'Пробег',
+    false,
+    placeholder: 'км',
+    section: AdFieldSection.characteristics,
+  ),
+  AdDynamicField.select(
+    'fuel',
+    'Топливо',
+    true,
+    fuelLabels.values.toList(),
+    section: AdFieldSection.characteristics,
+  ),
+  AdDynamicField.select(
+    'transmission',
+    'КПП',
+    true,
+    transmissionLabels.values.toList(),
+    section: AdFieldSection.characteristics,
+  ),
   AdDynamicField.select(
     'color',
     'Цвет',
@@ -273,11 +298,12 @@ List<AdDynamicField> getDynamicFields(
   List<String> colorOptions = const [],
 }) {
   final path = subcategoryPath;
-  final allowColor =
-      isPhoneListingContext(categorySlug, subcategorySlug, path) ||
+  final isPassenger =
       isPassengerCarContext(categorySlug, subcategorySlug, path) ||
       subcategoryFullPath.toLowerCase().contains('легков') ||
       subcategoryFullPath.toLowerCase().contains('legkovoy');
+  final allowColor =
+      isPhoneListingContext(categorySlug, subcategorySlug, path) || isPassenger;
 
   return _stripRemovedPublishFields(
     _getDynamicFieldsRaw(
@@ -288,16 +314,21 @@ List<AdDynamicField> getDynamicFields(
       colorOptions: colorOptions,
     ),
     allowColor: allowColor,
+    allowPassengerExtras: isPassenger,
   );
 }
 
 List<AdDynamicField> _stripRemovedPublishFields(
   List<AdDynamicField> fields, {
   bool allowColor = false,
+  bool allowPassengerExtras = false,
 }) =>
     fields
         .where((f) {
           if (f.key == 'color') return allowColor;
+          if (f.key == 'mileage' || f.key == 'fuel' || f.key == 'transmission') {
+            return allowPassengerExtras;
+          }
           return !_removedPublishFieldKeys.contains(f.key);
         })
         .toList();

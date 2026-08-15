@@ -1402,7 +1402,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
               ? TextInputType.numberWithOptions(
                   decimal:
                       field.kind == BoardFilterKind.area ||
-                      field.kind == BoardFilterKind.volume,
+                      (field.kind == BoardFilterKind.volume &&
+                          field.key != 'mileage_min' &&
+                          field.key != 'mileage_max'),
                 )
               : TextInputType.text,
           style: TextStyle(
@@ -1414,7 +1416,13 @@ class _AdsListScreenState extends State<AdsListScreen> {
             hint: field.label,
             light: light,
           ),
-          onSubmitted: (v) => _patchFilters((f) => f[field.key] = v.trim()),
+          onSubmitted: (v) {
+            final next =
+                field.key == 'mileage_min' || field.key == 'mileage_max'
+                ? v.replaceAll(RegExp(r'\D'), '')
+                : v;
+            _patchFilters((f) => f[field.key] = next.trim());
+          },
         ),
       );
     }

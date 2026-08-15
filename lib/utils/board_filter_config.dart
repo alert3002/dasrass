@@ -133,6 +133,8 @@ const allBoardFilterKeys = [
   'volume',
   'volume_min',
   'volume_max',
+  'mileage_min',
+  'mileage_max',
   'area_min',
   'area_max',
   'floor_min',
@@ -177,7 +179,22 @@ const _passengerCarBoardFields = [
     kind: BoardFilterKind.engineVolume,
   ),
   BoardFilterField(key: 'body', label: 'Кузов', kind: BoardFilterKind.body),
+  BoardFilterField(
+    key: 'mileage_min',
+    label: 'Пробег от',
+    kind: BoardFilterKind.volume,
+  ),
+  BoardFilterField(
+    key: 'mileage_max',
+    label: 'Пробег до',
+    kind: BoardFilterKind.volume,
+  ),
   BoardFilterField(key: 'fuel', label: 'Топливо', kind: BoardFilterKind.fuel),
+  BoardFilterField(
+    key: 'transmission',
+    label: 'КПП',
+    kind: BoardFilterKind.transmission,
+  ),
   BoardFilterField(key: 'color', label: 'Цвет', kind: BoardFilterKind.color),
 ];
 
@@ -510,15 +527,8 @@ List<BoardFilterField> getBoardFilterFields(
   );
 }
 
-const _removedBoardFieldKeys = {
-  'transmission',
-  'mileage',
-  'mileage_min',
-  'mileage_max',
-};
-const _removedBoardFieldKinds = {
-  BoardFilterKind.transmission,
-};
+const _removedBoardFieldKeys = <String>{};
+const _removedBoardFieldKinds = <BoardFilterKind>{};
 
 List<BoardFilterField> _stripRemovedBoardFields(List<BoardFilterField> fields) =>
     fields
