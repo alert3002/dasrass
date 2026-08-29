@@ -41,23 +41,10 @@ workflows:
     scripts:
       - name: Flutter packages
         script: flutter pub get
-      - name: Podfile for Yandex Ads (static linkage)
-        script: |
-          # Yandex Mobile Ads — static_framework. Пурра хомӯш кардани use_frameworks!
-          # мумкин нест: Swift-подҳои Firebase бе module ҷамъ намешаванд.
-          # Роҳи дуруст — ҳамон use_frameworks!, вале бо линковкаи статикӣ.
-          # Podfile-ро Flutter месозад, бинобар ин --config-only пеш аз patch.
-          flutter build ios --config-only --no-codesign
-          test -f ios/Podfile || { echo "ios/Podfile not found"; exit 1; }
-          if ! grep -qE "^platform :ios" ios/Podfile; then
-            printf "platform :ios, '13.0'\n" | cat - ios/Podfile > ios/Podfile.tmp
-            mv ios/Podfile.tmp ios/Podfile
-          fi
-          sed -i '' "s/^\( *\)use_frameworks!.*/\1use_frameworks! :linkage => :static/" ios/Podfile
-          echo "--- Podfile ---"
-          cat ios/Podfile
       - name: Pod install
         script: |
+          # Podfile лежит в репозитории (статическая линковка для Yandex Ads).
+          # --repo-update нужен, чтобы подтянуть спеки YandexMobileAds.
           cd ios && pod install --repo-update
       - name: Set build number from App Store Connect
         script: |
