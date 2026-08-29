@@ -370,6 +370,13 @@ List<CompareRow> _passengerCarDetailRows() {
       final t = '${ad['transmission'] ?? ''}';
       return _transLabels[t] ?? (t.isEmpty ? '—' : t);
     }),
+    CompareRow('Объём', (ad) {
+      final cap = '${ad['capacity'] ?? ''}'.trim();
+      if (cap.isEmpty) return '—';
+      // Тип кузова из legacy WP попадал в capacity — его в «Объём» не показываем.
+      if (normalizePassengerBodyType(cap).isNotEmpty) return '—';
+      return cap;
+    }),
     CompareRow('Цвет', _colorLabelForAdDetail),
     CompareRow('Топливо', (ad) {
       final f = '${ad['fuel_type'] ?? ''}';

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'ad_listing_layout.dart';
 import 'dastrass_ad_listing_card.dart';
+import 'shimmer_skeleton.dart';
+import 'yandex_ad_slot.dart';
 import '../utils/ad_format.dart';
 
 /// Параметры сетки объявлений (2 колонки, как «Рекомендация» на главной).
@@ -52,7 +54,7 @@ class AdListingGridMetrics {
 }
 
 /// Сетка 2×N с фиксированной высотой плитки (главная, категории, похожие).
-class AdListingGrid extends StatelessWidget {
+class AdListingGrid extends StatefulWidget {
   const AdListingGrid({
     super.key,
     required this.ads,
@@ -61,6 +63,7 @@ class AdListingGrid extends StatelessWidget {
     this.shrinkWrap = false,
     this.favoritesListMode = false,
     this.onRemovedFromFavorites,
+    this.inlineAdInterval = 0,
   });
 
   final List<Map<String, dynamic>> ads;
@@ -70,28 +73,76 @@ class AdListingGrid extends StatelessWidget {
   final bool favoritesListMode;
   final VoidCallback? onRemovedFromFavorites;
 
+  /// Через сколько карточек ставить рекламную плитку. 0 — без рекламы.
+  final int inlineAdInterval;
+
+  @override
+  State<AdListingGrid> createState() => _AdListingGridState();
+}
+
+class _AdListingGridState extends State<AdListingGrid> {
+  /// Позиции, где реклама не пришла — плитку больше не строим, чтобы не было дыры.
+  final _emptyAdSlots = <int>{};
+
+  /// Карточки и рекламные плитки в порядке вывода.
+  List<Object> _entries(List<Map<String, dynamic>> visible) {
+    final step = widget.inlineAdInterval;
+    final out = <Object>[];
+    for (var i = 0; i < visible.length; i++) {
+      final isAdSlot = step > 0 && i > 0 && i % step == 0;
+      if (isAdSlot && !_emptyAdSlots.contains(i)) {
+        out.add(_AdSlotEntry(i));
+      }
+      out.add(visible[i]);
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final visible = adsWithListingPhotos(ads);
+    final visible = adsWithListingPhotos(widget.ads);
+    final entries = _entries(visible);
     return LayoutBuilder(
       builder: (context, constraints) {
         final m = AdListingGridMetrics.forWidth(constraints.maxWidth);
         return GridView.builder(
-          padding: padding,
-          shrinkWrap: shrinkWrap,
-          physics: physics ?? (shrinkWrap ? const NeverScrollableScrollPhysics() : null),
+          padding: widget.padding,
+          shrinkWrap: widget.shrinkWrap,
+          physics: widget.physics ??
+              (widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null),
           gridDelegate: _gridDelegate(m),
-          itemCount: visible.length,
-          itemBuilder: (context, i) => _tile(
-            ad: visible[i],
-            metrics: m,
-            favoritesListMode: favoritesListMode,
-            onRemovedFromFavorites: onRemovedFromFavorites,
-          ),
+          itemCount: entries.length,
+          itemBuilder: (context, i) {
+            final entry = entries[i];
+            if (entry is _AdSlotEntry) {
+              return SizedBox(
+                height: m.tileHeight,
+                child: YandexAdSlot(
+                  key: ValueKey('grid-ad-${entry.slot}'),
+                  height: m.tileHeight,
+                  placeholder: AdCardSkeleton(mediaHeight: m.mediaHeight),
+                  onFailed: () {
+                    if (mounted) setState(() => _emptyAdSlots.add(entry.slot));
+                  },
+                ),
+              );
+            }
+            return _tile(
+              ad: entry as Map<String, dynamic>,
+              metrics: m,
+              favoritesListMode: widget.favoritesListMode,
+              onRemovedFromFavorites: widget.onRemovedFromFavorites,
+            );
+          },
         );
       },
     );
   }
+}
+
+class _AdSlotEntry {
+  const _AdSlotEntry(this.slot);
+  final int slot;
 }
 
 /// Список объявлений — полная ширина, одна карточка в ряд (поиск).

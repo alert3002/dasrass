@@ -12,6 +12,7 @@ import '../widgets/home_stories.dart';
 
 import '../services/dastrass_api.dart';
 import '../services/listing_refresh_hub.dart';
+import '../services/yandex_ads_config.dart';
 import '../theme/app_theme.dart';
 import '../utils/category_icons.dart';
 import '../utils/ad_format.dart';
@@ -19,6 +20,7 @@ import '../utils/network_error_message.dart';
 import '../widgets/dastrass_mobile_tab_bar.dart';
 import '../widgets/progressive_network_image.dart';
 import '../widgets/shimmer_skeleton.dart';
+import '../widgets/yandex_ad_slot.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -526,9 +528,9 @@ class _HomeAdSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
-      height: 420,
-      width: double.infinity,
+    return const YandexAdSlot(
+      key: ValueKey('home-ad-side'),
+      borderRadius: 16,
     );
   }
 }
@@ -561,7 +563,7 @@ class _HomeMainColumn extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: data.slides.isNotEmpty
-                ? _SlideBanner(slides: data.slides)
+                ? _SlideBanner(slides: data.slides, withAdSlide: true)
                 : const _HomeFallbackBanner(),
           ),
           const SizedBox(height: 10),
@@ -623,6 +625,7 @@ class _HomeMainColumn extends StatelessWidget {
                     AdListingGrid(
                       ads: displayedAds.cast<Map<String, dynamic>>(),
                       shrinkWrap: true,
+                      inlineAdInterval: YandexAdsConfig.adsListInterval,
                     ),
                     if (displayedAds.length < adsTotal) ...[
                       const SizedBox(height: 16),
@@ -675,8 +678,11 @@ class _HomeData {
 }
 
 class _SlideBanner extends StatefulWidget {
-  const _SlideBanner({required this.slides});
+  const _SlideBanner({required this.slides, this.withAdSlide = false});
   final List<dynamic> slides;
+
+  /// Последним слайдом идёт реклама — того же размера, что и обычный баннер.
+  final bool withAdSlide;
 
   @override
   State<_SlideBanner> createState() => _SlideBannerState();
@@ -691,6 +697,11 @@ class _SlideBannerState extends State<_SlideBanner> {
   final _controller = PageController();
   int _i = 0;
   Timer? _autoTimer;
+  bool _adFailed = false;
+
+  /// Реклама живёт последней страницей и пропадает, если её не дали.
+  bool get _hasAdSlide => widget.withAdSlide && !_adFailed;
+  int get _pageCount => widget.slides.length + (_hasAdSlide ? 1 : 0);
 
   @override
   void initState() {
@@ -701,7 +712,7 @@ class _SlideBannerState extends State<_SlideBanner> {
   @override
   void didUpdateWidget(covariant _SlideBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final n = widget.slides.length;
+    final n = _pageCount;
     final was = oldWidget.slides.length;
     if (was <= 1 && n > 1) {
       _startAutoIfNeeded();
@@ -713,10 +724,10 @@ class _SlideBannerState extends State<_SlideBanner> {
 
   void _startAutoIfNeeded() {
     _autoTimer?.cancel();
-    if (widget.slides.length <= 1) return;
+    if (_pageCount <= 1) return;
     _autoTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted) return;
-      final n = widget.slides.length;
+      final n = _pageCount;
       if (n <= 1) return;
       final next = (_i + 1) % n;
       _controller.animateToPage(
@@ -753,7 +764,7 @@ class _SlideBannerState extends State<_SlideBanner> {
   }
 
   void _goRelative(int delta) {
-    final n = widget.slides.length;
+    final n = _pageCount;
     if (n <= 1) return;
     final next = (_i + delta + n) % n;
     _controller.animateToPage(
@@ -765,7 +776,7 @@ class _SlideBannerState extends State<_SlideBanner> {
 
   @override
   Widget build(BuildContext context) {
-    final n = widget.slides.length;
+    final n = _pageCount;
     final w = MediaQuery.sizeOf(context).width;
     final wide = w > 1024;
     final radius = wide ? _kRadiusDesktop : _kRadiusMobile;
@@ -791,6 +802,26 @@ class _SlideBannerState extends State<_SlideBanner> {
           itemCount: n,
           onPageChanged: (i) => setState(() => _i = i),
           itemBuilder: (context, i) {
+            if (i >= widget.slides.length) {
+              return LayoutBuilder(
+                builder: (context, pageConstraints) => YandexAdSlot(
+                  key: const ValueKey('home-ad-slide'),
+                  height: pageConstraints.maxHeight,
+                  decorate: false,
+                  placeholder: ColoredBox(
+                    color: dark ? AppColors.cardDark : Colors.white,
+                  ),
+                  onFailed: () {
+                    if (!mounted || _adFailed) return;
+                    setState(() {
+                      _adFailed = true;
+                      if (_i >= _pageCount) _i = _pageCount - 1;
+                    });
+                    _startAutoIfNeeded();
+                  },
+                ),
+              );
+            }
             final s = widget.slides[i] as Map<String, dynamic>;
             final img = normalizeMediaUrl('${s['image_url'] ?? s['image'] ?? ''}');
             final link = '${s['link_url'] ?? ''}';

@@ -41,6 +41,17 @@ workflows:
     scripts:
       - name: Flutter packages
         script: flutter pub get
+      - name: Disable use_frameworks for Yandex Ads
+        script: |
+          # Yandex Mobile Ads — static library; бо use_frameworks! линковка меафтад.
+          # Podfile-ро Flutter месозад, бинобар ин --config-only пеш аз patch.
+          flutter build ios --config-only --no-codesign
+          if [ -f ios/Podfile ]; then
+            sed -i '' 's/^\( *\)use_frameworks!/\1# use_frameworks!/' ios/Podfile
+            grep -n 'use_frameworks' ios/Podfile || echo "use_frameworks not present"
+          else
+            echo "ios/Podfile not found" && exit 1
+          fi
       - name: Set build number from App Store Connect
         script: |
           # TestFlight + App Store — кадоми калонтар; вагарна upload бо duplicate CFBundleVersion меафтад
@@ -59,7 +70,7 @@ workflows:
       - name: Build IPA
         script: |
           flutter build ipa --release \
-            --build-name=1.0.7 \
+            --build-name=1.0.8 \
             --build-number=$BUILD_NUM \
             --dart-define=API_BASE=$API_BASE \
             --export-options-plist=/Users/builder/export_options.plist

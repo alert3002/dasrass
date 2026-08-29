@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:yandex_mobileads/mobile_ads.dart';
 
 import 'app_bootstrap.dart';
+import 'services/yandex_ads_config.dart';
 import 'theme/app_theme.dart';
 import 'theme/system_ui_style.dart';
 import 'theme/theme_controller.dart';
@@ -27,5 +29,8 @@ void main() {
     dastrassSystemUiOverlayStyle(isDark: platformDark),
   );
   unawaited(_loadFontsInBackground());
+  if (YandexAdsConfig.isSupported) {
+    unawaited(YandexAds.initialize());
+  }
   runApp(const DastrassBootstrap());
 }
