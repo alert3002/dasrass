@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:yandex_mobileads/mobile_ads.dart';
 
+import '../services/app_tracking.dart';
 import '../services/yandex_ads_config.dart';
 import '../theme/app_theme.dart';
 
@@ -95,6 +96,9 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
 
     _banner = banner;
     try {
+      // На iOS без ответа на ATT рекламная сеть не получит IDFA.
+      await AppTracking.requestIfNeeded();
+      if (!mounted) return;
       await banner.load(AdRequest(adUnitId: unitId));
     } catch (_) {
       if (mounted) _markFailed();
