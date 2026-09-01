@@ -6,8 +6,13 @@ import 'package:flutter/foundation.dart';
 class YandexAdsConfig {
   YandexAdsConfig._();
 
-  static const _androidHomeUnitId = 'R-M-19821807-1';
-  static const _iosHomeUnitId = 'R-M-19822010-1';
+  /// Баннер на главной (вместо слайдера в приложении).
+  static const _androidBannerUnitId = 'R-M-19821807-5';
+  static const _iosBannerUnitId = 'R-M-19822010-4';
+
+  /// Плитка между объявлениями в списках.
+  static const _androidListUnitId = 'R-M-19821807-4';
+  static const _iosListUnitId = 'R-M-19822010-3';
 
   /// Демо-блок Яндекса — на debug-сборках, чтобы не портить статистику.
   static const _demoUnitId = 'demo-banner-yandex';
@@ -18,12 +23,22 @@ class YandexAdsConfig {
     return Platform.isAndroid || Platform.isIOS;
   }
 
-  /// Блок для главной страницы. Пусто = рекламу не показываем.
-  static String get homeUnitId {
+  /// Проверка настоящих блоков на debug-сборке:
+  /// flutter run --dart-define=YANDEX_ADS_REAL=true
+  static const _forceRealIds = bool.fromEnvironment('YANDEX_ADS_REAL');
+
+  static String _resolve(String androidId, String iosId) {
     if (!isSupported) return '';
-    if (kDebugMode) return _demoUnitId;
-    return Platform.isIOS ? _iosHomeUnitId : _androidHomeUnitId;
+    if (kDebugMode && !_forceRealIds) return _demoUnitId;
+    return Platform.isIOS ? iosId : androidId;
   }
+
+  /// Верхний баннер на главной.
+  static String get homeBannerUnitId =>
+      _resolve(_androidBannerUnitId, _iosBannerUnitId);
+
+  /// Реклама между карточками объявлений.
+  static String get listUnitId => _resolve(_androidListUnitId, _iosListUnitId);
 
   /// Через сколько карточек вставлять блок в списке объявлений.
   static const int adsListInterval = 6;

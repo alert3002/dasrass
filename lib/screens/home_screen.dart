@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/ad_listing_grid.dart';
 import '../widgets/ad_listing_layout.dart';
@@ -204,14 +202,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final api = DastrassApi.instance;
     var connectivityErrors = 0;
     var successfulCalls = 0;
-    final slides = await _safe<List<dynamic>>(
-      () => api.homeSlides(),
-      const <dynamic>[],
-      onError: (e) {
-        if (_isConnectivityError(e)) connectivityErrors++;
-      },
-      onSuccess: () => successfulCalls++,
-    );
     final cats = await _safe<List<dynamic>>(
       () => api.categories(forceRefresh: forceRefresh),
       const <dynamic>[],
@@ -242,12 +232,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _loadingMore = false;
         _showLoadMoreButton = false;
         // Show "no internet" only if all critical calls failed by connectivity.
-        _internetUnavailable = connectivityErrors >= 3 && successfulCalls == 0;
+        _internetUnavailable = connectivityErrors >= 2 && successfulCalls == 0;
       });
       AdImagePrefetch.prefetchFromAds(results);
       _scheduleContentFitCheck();
     }
-    return _HomeData(slides: slides, categories: cats);
+    return _HomeData(categories: cats);
   }
 
   Future<void> _loadMore({bool fromAuto = false}) async {
@@ -349,8 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
             final d = snap.data!;
             if (_internetUnavailable &&
                 _displayedAds.isEmpty &&
-                d.categories.isEmpty &&
-                d.slides.isEmpty) {
+                d.categories.isEmpty) {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, kTabScrollBottomPadding),
                 children: [
@@ -496,6 +485,7 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: AdListingCardLayout.pagePaddingH),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
+          inlineAdInterval: YandexAdsConfig.adsListInterval,
         ),
         if (_searchTotal > _kSearchPreviewLimit) ...[
           const SizedBox(height: 16),
@@ -528,9 +518,11 @@ class _HomeAdSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const YandexAdSlot(
-      key: ValueKey('home-ad-side'),
+    return YandexAdSlot(
+      key: const ValueKey('home-ad-side'),
+      unitId: YandexAdsConfig.homeBannerUnitId,
       borderRadius: 16,
+      inlineMaxHeight: 250,
     );
   }
 }
@@ -559,15 +551,7 @@ class _HomeMainColumn extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!wide) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: data.slides.isNotEmpty
-                ? _SlideBanner(slides: data.slides, withAdSlide: true)
-                : const _HomeFallbackBanner(),
-          ),
-          const SizedBox(height: 10),
-        ],
+        if (!wide) const _HomeTopBanner(),
         if (wide)
           _HomeCategoryTwoRows(categories: data.categories)
         else
@@ -669,428 +653,49 @@ class _HomeMainColumn extends StatelessWidget {
 }
 
 class _HomeData {
-  _HomeData({
-    required this.slides,
-    required this.categories,
-  });
-  final List<dynamic> slides;
+  _HomeData({required this.categories});
+
   final List<dynamic> categories;
 }
 
-class _SlideBanner extends StatefulWidget {
-  const _SlideBanner({required this.slides, this.withAdSlide = false});
-  final List<dynamic> slides;
+/// Верхний баннер РСЯ вместо слайдера (слайдер остаётся только на сайте).
+class _HomeTopBanner extends StatefulWidget {
+  const _HomeTopBanner();
 
-  /// Последним слайдом идёт реклама — того же размера, что и обычный баннер.
-  final bool withAdSlide;
+  /// Как у прежнего слайдера (~390×178): заметный, но без пустых полей.
+  static const double _kAspect = 178 / 390;
 
   @override
-  State<_SlideBanner> createState() => _SlideBannerState();
+  State<_HomeTopBanner> createState() => _HomeTopBannerState();
 }
 
-class _SlideBannerState extends State<_SlideBanner> {
-  /// Пропорция баннера как на телефоне-референсе (~390×178) — без обрезки по бокам.
-  static const double _kMobileAspect = 390 / 178;
-  static const double _kRadiusMobile = 16;
-  static const double _kRadiusDesktop = 18;
-
-  final _controller = PageController();
-  int _i = 0;
-  Timer? _autoTimer;
-  bool _adFailed = false;
-
-  /// Реклама живёт последней страницей и пропадает, если её не дали.
-  bool get _hasAdSlide => widget.withAdSlide && !_adFailed;
-  int get _pageCount => widget.slides.length + (_hasAdSlide ? 1 : 0);
-
-  @override
-  void initState() {
-    super.initState();
-    _startAutoIfNeeded();
-  }
-
-  @override
-  void didUpdateWidget(covariant _SlideBanner oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final n = _pageCount;
-    final was = oldWidget.slides.length;
-    if (was <= 1 && n > 1) {
-      _startAutoIfNeeded();
-    } else if (was > 1 && n <= 1) {
-      _autoTimer?.cancel();
-      _autoTimer = null;
-    }
-  }
-
-  void _startAutoIfNeeded() {
-    _autoTimer?.cancel();
-    if (_pageCount <= 1) return;
-    _autoTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!mounted) return;
-      final n = _pageCount;
-      if (n <= 1) return;
-      final next = (_i + 1) % n;
-      _controller.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeInOut,
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    _autoTimer?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _openSlide(String raw) async {
-    final u = raw.trim();
-    if (u.isEmpty) {
-      if (context.mounted) context.go('/');
-      return;
-    }
-    final lower = u.toLowerCase();
-    if (lower.startsWith('http://') || lower.startsWith('https://')) {
-      final uri = Uri.tryParse(u);
-      if (uri != null && await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-      return;
-    }
-    final path = u.startsWith('/') ? u : '/$u';
-    if (context.mounted) context.push(path);
-  }
-
-  void _goRelative(int delta) {
-    final n = _pageCount;
-    if (n <= 1) return;
-    final next = (_i + delta + n) % n;
-    _controller.animateToPage(
-      next,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOut,
-    );
-  }
+class _HomeTopBannerState extends State<_HomeTopBanner> {
+  bool _failed = false;
 
   @override
   Widget build(BuildContext context) {
-    final n = _pageCount;
-    final w = MediaQuery.sizeOf(context).width;
-    final wide = w > 1024;
-    final radius = wide ? _kRadiusDesktop : _kRadiusMobile;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final navSize = wide ? 44.0 : 30.0;
-    final navIcon = wide ? 26.0 : 18.0;
-    final navInset = wide ? 12.0 : 6.0;
-    final dotsBottom = wide ? 10.0 : 4.0;
-    final dotGap = wide ? 8.0 : 6.0;
-    final dotSize = wide ? 8.0 : 6.0;
-    final dotActiveW = wide ? 22.0 : 16.0;
-    final navBg = dark ? const Color(0xF2131B2E) : const Color(0xE6FFFFFF);
-    final navFg = dark ? AppColors.textDark : const Color(0xFF1A1F36);
-    final shadowColor = dark ? Colors.black.withValues(alpha: 0.38) : Colors.black.withValues(alpha: 0.06);
+    if (_failed) return const SizedBox.shrink();
 
-    final stack = Stack(
-      fit: StackFit.expand,
-      children: [
-        PageView.builder(
-          controller: _controller,
-          physics: const BouncingScrollPhysics(),
-          dragStartBehavior: DragStartBehavior.down,
-          itemCount: n,
-          onPageChanged: (i) => setState(() => _i = i),
-          itemBuilder: (context, i) {
-            if (i >= widget.slides.length) {
-              return LayoutBuilder(
-                builder: (context, pageConstraints) => YandexAdSlot(
-                  key: const ValueKey('home-ad-slide'),
-                  height: pageConstraints.maxHeight,
-                  decorate: false,
-                  placeholder: ColoredBox(
-                    color: dark ? AppColors.cardDark : Colors.white,
-                  ),
-                  onFailed: () {
-                    if (!mounted || _adFailed) return;
-                    setState(() {
-                      _adFailed = true;
-                      if (_i >= _pageCount) _i = _pageCount - 1;
-                    });
-                    _startAutoIfNeeded();
-                  },
-                ),
-              );
-            }
-            final s = widget.slides[i] as Map<String, dynamic>;
-            final img = normalizeMediaUrl('${s['image_url'] ?? s['image'] ?? ''}');
-            final link = '${s['link_url'] ?? ''}';
-            return _SlideTapLayer(
-              onOpen: () => _openSlide(link),
-              child: img.isNotEmpty
-                  ? ProgressiveNetworkImage(
-                      imageUrl: img,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.center,
-                      placeholder: const ColoredBox(color: AppColors.bgDark),
-                      errorWidget: const ColoredBox(color: AppColors.bgDark),
-                    )
-                  : const ColoredBox(color: AppColors.bgDark),
-            );
-          },
-        ),
-        if (n > 1) ...[
-          if (wide) ...[
-            Positioned(
-              left: navInset,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _SliderNavCircle(
-                  size: navSize,
-                  icon: Icons.chevron_left_rounded,
-                  iconSize: navIcon,
-                  background: navBg,
-                  foreground: navFg,
-                  shadow: dark ? const Color(0x73000000) : const Color(0x1F000000),
-                  onTap: () => _goRelative(-1),
-                  semanticLabel: 'Предыдущий слайд',
-                ),
-              ),
-            ),
-            Positioned(
-              right: navInset,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _SliderNavCircle(
-                  size: navSize,
-                  icon: Icons.chevron_right_rounded,
-                  iconSize: navIcon,
-                  background: navBg,
-                  foreground: navFg,
-                  shadow: dark ? const Color(0x73000000) : const Color(0x1F000000),
-                  onTap: () => _goRelative(1),
-                  semanticLabel: 'Следующий слайд',
-                ),
-              ),
-            ),
-          ],
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: dotsBottom,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < n; i++) ...[
-                  if (i > 0) SizedBox(width: dotGap),
-                  Semantics(
-                    selected: i == _i,
-                    label: 'Слайд ${i + 1}',
-                    button: true,
-                    child: GestureDetector(
-                      onTap: () {
-                        _controller.animateToPage(
-                          i,
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOut,
-                        );
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOut,
-                        width: i == _i ? dotActiveW : dotSize,
-                        height: dotSize,
-                        decoration: BoxDecoration(
-                          color: i == _i
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-
-    return Semantics(
-      label: 'Слайдер',
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          boxShadow: [
-            BoxShadow(
-              color: shadowColor,
-              blurRadius: dark ? 12 : 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius),
-          // Телефонҳо: aspect ratio якхел (на height-и қатъӣ) — расм бурида намешавад.
-          child: wide
-              ? SizedBox(height: 450, width: double.infinity, child: stack)
-              : AspectRatio(aspectRatio: _kMobileAspect, child: stack),
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final bannerHeight = constraints.maxWidth * _HomeTopBanner._kAspect;
+          return YandexAdSlot(
+            key: const ValueKey('home-top-banner'),
+            unitId: YandexAdsConfig.homeBannerUnitId,
+            borderRadius: 16,
+            inlineMaxHeight: bannerHeight,
+            onFailed: () {
+              if (mounted) setState(() => _failed = true);
+            },
+          );
+        },
       ),
     );
   }
 }
 
-/// Тап бе монеа кардани swipe — фақат агар ангушт ҳаракат накунad.
-class _SlideTapLayer extends StatefulWidget {
-  const _SlideTapLayer({required this.child, required this.onOpen});
-
-  final Widget child;
-  final VoidCallback onOpen;
-
-  @override
-  State<_SlideTapLayer> createState() => _SlideTapLayerState();
-}
-
-class _SlideTapLayerState extends State<_SlideTapLayer> {
-  Offset? _down;
-  static const _tapSlop = 18.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (e) => _down = e.position,
-      onPointerMove: (e) {
-        final start = _down;
-        if (start == null) return;
-        if ((e.position - start).distance > _tapSlop) {
-          _down = null;
-        }
-      },
-      onPointerUp: (e) {
-        final start = _down;
-        _down = null;
-        if (start == null) return;
-        if ((e.position - start).distance <= _tapSlop) {
-          widget.onOpen();
-        }
-      },
-      onPointerCancel: (_) => _down = null,
-      child: widget.child,
-    );
-  }
-}
-
-class _SliderNavCircle extends StatelessWidget {
-  const _SliderNavCircle({
-    required this.size,
-    required this.icon,
-    required this.iconSize,
-    required this.background,
-    required this.foreground,
-    required this.shadow,
-    required this.onTap,
-    required this.semanticLabel,
-  });
-
-  final double size;
-  final IconData icon;
-  final double iconSize;
-  final Color background;
-  final Color foreground;
-  final Color shadow;
-  final VoidCallback onTap;
-  final String semanticLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Semantics(
-          label: semanticLabel,
-          button: true,
-          child: Ink(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: background,
-              boxShadow: [
-                BoxShadow(
-                  color: shadow,
-                  blurRadius: dark ? 12 : 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Icon(icon, size: iconSize, color: foreground),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 2 сатр, як скрол; корт сафед — танҳо расм; паҳно аз нисбати аслии расм (баландӣ сатр яксон).
-class _HomeFallbackBanner extends StatelessWidget {
-  const _HomeFallbackBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: AspectRatio(
-        aspectRatio: _SlideBannerState._kMobileAspect,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset(
-              'assets/images/logo1.jpg',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF005BFE)),
-            ),
-            Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.15),
-                    Colors.black.withValues(alpha: 0.55),
-                  ],
-                ),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: Text(
-                  'Объявления в Таджикистане',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 18,
-                    height: 1.2,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class _HomeCategoryTwoRows extends StatelessWidget {
   const _HomeCategoryTwoRows({required this.categories});

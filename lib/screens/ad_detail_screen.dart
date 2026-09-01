@@ -11,6 +11,7 @@ import '../services/auth_service.dart';
 import '../services/dastrass_api.dart';
 import '../services/favorites_service.dart';
 import '../services/favorites_store.dart';
+import '../services/yandex_ads_config.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
 import '../utils/compare_fields.dart';
@@ -37,8 +38,21 @@ class AdDetailScreen extends StatefulWidget {
 }
 
 class _AdDetailScreenState extends State<AdDetailScreen> {
+  static const int _kRelatedPageSize = 6;
+  static const Duration _kRelatedLoadMoreFallbackDelay = Duration(seconds: 4);
+  static const double _kRelatedLoadMoreScrollThreshold = 320;
+
   Map<String, dynamic>? _ad;
+  Map<String, dynamic>? _relatedSourceAd;
+  List<Map<String, dynamic>> _relatedAll = [];
   List<Map<String, dynamic>> _related = [];
+  int _relatedVisibleCount = 0;
+  bool _relatedLoadingMore = false;
+  bool _relatedInitialLoading = false;
+  bool _relatedShowLoadMoreButton = false;
+  bool _relatedFetchExhausted = false;
+  Timer? _relatedLoadFallbackTimer;
+  int _relatedLoadGen = 0;
   bool _loading = true;
   String? _error;
   int _imgIndex = 0;
@@ -47,11 +61,13 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
   bool _authorAvatarErr = false;
   bool _freshLoaded = false;
   late final PageController _galleryPageController;
+  late final ScrollController _scrollController;
 
   @override
   void initState() {
     super.initState();
     _galleryPageController = PageController();
+    _scrollController = ScrollController();
     unawaited(_ensureColors());
     unawaited(_hydrateFromCache());
     _load();
@@ -77,6 +93,35 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
       _error = null;
     });
     _prefetchAdImages(cached);
+    unawaited(_loadRelated(cached));
+  }
+
+  @override
+  void didUpdateWidget(covariant AdDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id == widget.id) return;
+    _freshLoaded = false;
+    _relatedLoadGen++;
+    _relatedLoadFallbackTimer?.cancel();
+    setState(() {
+      _ad = null;
+      _relatedAll = [];
+      _related = [];
+      _relatedVisibleCount = 0;
+      _relatedInitialLoading = true;
+      _relatedLoadingMore = false;
+      _relatedShowLoadMoreButton = false;
+      _relatedFetchExhausted = false;
+      _loading = true;
+      _error = null;
+      _imgIndex = 0;
+      _authorAvatarErr = false;
+    });
+    if (_galleryPageController.hasClients) {
+      _galleryPageController.jumpToPage(0);
+    }
+    unawaited(_hydrateFromCache());
+    _load();
   }
 
   void _prefetchAdImages(Map<String, dynamic> ad) {
@@ -95,8 +140,77 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
 
   @override
   void dispose() {
+    _relatedLoadFallbackTimer?.cancel();
+    _scrollController.dispose();
     _galleryPageController.dispose();
     super.dispose();
+  }
+
+  bool get _relatedHasMore =>
+      _related.isNotEmpty &&
+      (_relatedVisibleCount < _relatedAll.length || !_relatedFetchExhausted);
+
+  void _syncRelatedDisplay() {
+    _related = _relatedAll.take(_relatedVisibleCount).toList();
+  }
+
+  void _applyRelatedResults(int gen) {
+    if (!mounted || gen != _relatedLoadGen) return;
+    _relatedVisibleCount = _relatedAll.length < _kRelatedPageSize
+        ? _relatedAll.length
+        : _kRelatedPageSize;
+    if (_relatedAll.isEmpty) _relatedFetchExhausted = true;
+    _relatedShowLoadMoreButton = false;
+    _syncRelatedDisplay();
+    setState(() {
+      _relatedInitialLoading = false;
+      _relatedLoadingMore = false;
+    });
+    AdImagePrefetch.prefetchFromAds(_related);
+    if (_related.isNotEmpty && _relatedHasMore) {
+      _scheduleRelatedFitCheck();
+    }
+  }
+
+  void _onRelatedScrollNearBottom() {
+    _triggerRelatedLoadMore();
+  }
+
+  void _scheduleRelatedFitCheck() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      final nearBottom =
+          pos.pixels >= pos.maxScrollExtent - _kRelatedLoadMoreScrollThreshold;
+      final shortContent = pos.maxScrollExtent <= 80;
+      if (_relatedHasMore &&
+          !_relatedLoadingMore &&
+          !_relatedInitialLoading &&
+          _related.isNotEmpty &&
+          (nearBottom || shortContent)) {
+        _triggerRelatedLoadMore();
+      }
+    });
+  }
+
+  void _triggerRelatedLoadMore() {
+    if (_relatedLoadingMore || !_relatedHasMore) return;
+
+    _relatedLoadFallbackTimer?.cancel();
+    _relatedLoadFallbackTimer = Timer(_kRelatedLoadMoreFallbackDelay, () {
+      if (!mounted) return;
+      if (_relatedHasMore && _relatedLoadingMore) {
+        setState(() => _relatedShowLoadMoreButton = true);
+      }
+    });
+
+    unawaited(_loadMoreRelated(fromAuto: true));
+  }
+
+  void _onRelatedLoadMorePressed() {
+    if (_relatedLoadingMore || !_relatedHasMore) return;
+    setState(() => _relatedShowLoadMoreButton = false);
+    unawaited(_loadMoreRelated(fromAuto: false));
   }
 
   Future<void> _load() async {
@@ -137,32 +251,126 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
   }
 
   Future<void> _loadRelated(Map<String, dynamic> ad) async {
-    final levels = buildRelatedAdsQueryLevels(ad);
+    final gen = ++_relatedLoadGen;
+    _relatedSourceAd = ad;
+    _relatedLoadFallbackTimer?.cancel();
+    if (mounted) {
+      setState(() => _relatedInitialLoading = true);
+    }
+
     final picked = <int, Map<String, dynamic>>{};
+    final levels = buildRelatedAdsQueryLevels(ad);
 
     Future<void> runPass({required bool strictBrand}) async {
       for (final params in levels) {
+        if (gen != _relatedLoadGen) return;
         try {
           final data = await DastrassApi.instance.ads(params);
           for (final row in data['results'] as List? ?? []) {
             final m = Map<String, dynamic>.from(row as Map);
-            if (!isSimilarAdCandidate(ad, m, strictBrand: strictBrand))
+            if (!isSimilarAdCandidate(ad, m, strictBrand: strictBrand)) {
               continue;
+            }
             if (!adHasListingPhoto(m)) continue;
             final id = int.tryParse('${m['id']}') ?? 0;
             if (id > 0) picked[id] = m;
           }
-          if (picked.length >= 4) return;
+          if (picked.length >= _kRelatedPageSize) return;
         } catch (_) {}
       }
     }
 
     await runPass(strictBrand: true);
-    if (picked.length < 4) await runPass(strictBrand: false);
-    if (!mounted) return;
-    final related = adsWithListingPhotos(picked.values).take(4).toList();
-    setState(() => _related = related);
-    AdImagePrefetch.prefetchFromAds(related);
+    if (gen != _relatedLoadGen) return;
+    if (picked.length < _kRelatedPageSize) {
+      await runPass(strictBrand: false);
+    }
+    if (gen != _relatedLoadGen) return;
+
+    _relatedAll = adsWithListingPhotos(picked.values).toList();
+    _relatedFetchExhausted = false;
+    _applyRelatedResults(gen);
+  }
+
+  Future<void> _fetchMoreRelatedFromApi() async {
+    final ad = _relatedSourceAd;
+    if (ad == null) return;
+
+    final levels = buildRelatedAdsQueryLevels(ad);
+    if (levels.isEmpty) {
+      _relatedFetchExhausted = true;
+      return;
+    }
+
+    final seen = _relatedAll.map((a) => '${a['id']}').toSet();
+    final exclude = seen.where((id) => id.isNotEmpty).join(',');
+    var added = 0;
+
+    Future<void> runPass({required bool strictBrand}) async {
+      for (final params in levels.reversed) {
+        try {
+          final data = await DastrassApi.instance.ads({
+            ...params,
+            if (exclude.isNotEmpty) 'exclude': exclude,
+          });
+          for (final row in data['results'] as List? ?? []) {
+            final m = Map<String, dynamic>.from(row as Map);
+            if (!isSimilarAdCandidate(ad, m, strictBrand: strictBrand)) {
+              continue;
+            }
+            if (!adHasListingPhoto(m)) continue;
+            final id = int.tryParse('${m['id']}') ?? 0;
+            if (id <= 0 || seen.contains('$id')) continue;
+            seen.add('$id');
+            _relatedAll.add(m);
+            added++;
+          }
+          if (added > 0) return;
+        } catch (_) {}
+      }
+    }
+
+    await runPass(strictBrand: true);
+    if (added == 0) await runPass(strictBrand: false);
+    if (added == 0) _relatedFetchExhausted = true;
+  }
+
+  Future<void> _loadMoreRelated({required bool fromAuto}) async {
+    if (_relatedLoadingMore || !_relatedHasMore) return;
+    setState(() {
+      _relatedLoadingMore = true;
+      if (fromAuto) _relatedShowLoadMoreButton = false;
+    });
+
+    try {
+      if (_relatedVisibleCount < _relatedAll.length) {
+        _relatedVisibleCount = (_relatedVisibleCount + _kRelatedPageSize)
+            .clamp(0, _relatedAll.length);
+      } else {
+        await _fetchMoreRelatedFromApi();
+        if (_relatedVisibleCount < _relatedAll.length) {
+          _relatedVisibleCount = (_relatedVisibleCount + _kRelatedPageSize)
+              .clamp(0, _relatedAll.length);
+        }
+      }
+
+      if (!mounted) return;
+      _syncRelatedDisplay();
+      setState(() {
+        _relatedLoadingMore = false;
+        _relatedShowLoadMoreButton = false;
+      });
+      AdImagePrefetch.prefetchFromAds(_related);
+      _relatedLoadFallbackTimer?.cancel();
+      if (fromAuto) _scheduleRelatedFitCheck();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _relatedLoadingMore = false;
+        _relatedShowLoadMoreButton = true;
+      });
+      _relatedLoadFallbackTimer?.cancel();
+    }
   }
 
   List<String> _images(Map<String, dynamic> ad) {
@@ -345,7 +553,22 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
               child: RefreshIndicator(
                 color: AppColors.primary,
                 onRefresh: _load,
-                child: ListView(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification is! ScrollUpdateNotification &&
+                        notification is! ScrollEndNotification) {
+                      return false;
+                    }
+                    final metrics = notification.metrics;
+                    if (metrics.pixels >=
+                        metrics.maxScrollExtent -
+                            _kRelatedLoadMoreScrollThreshold) {
+                      _onRelatedScrollNearBottom();
+                    }
+                    return false;
+                  },
+                  child: ListView(
+                  controller: _scrollController,
                   padding: const EdgeInsets.only(bottom: 32),
                   children: [
                     _buildTopBar(_ad!, muted),
@@ -377,7 +600,7 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                             onAuthorAvatarError: () =>
                                 setState(() => _authorAvatarErr = true),
                           ),
-                          if (_related.isNotEmpty) ...[
+                          if (_relatedInitialLoading || _related.isNotEmpty) ...[
                             const SizedBox(height: 18),
                             Text(
                               'Похожие',
@@ -387,12 +610,90 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            AdListingGrid(ads: _related, shrinkWrap: true),
+                            if (_relatedInitialLoading && _related.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 24),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              AdListingGrid(
+                                ads: _related,
+                                shrinkWrap: true,
+                                inlineAdInterval:
+                                    YandexAdsConfig.adsListInterval,
+                              ),
+                            if (_relatedHasMore && !_relatedInitialLoading) ...[
+                              const SizedBox(height: 16),
+                              Center(
+                                child: _relatedLoadingMore &&
+                                        !_relatedShowLoadMoreButton
+                                    ? const SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: AppColors.primary,
+                                        ),
+                                      )
+                                    : _relatedShowLoadMoreButton
+                                        ? OutlinedButton.icon(
+                                            onPressed: _relatedLoadingMore
+                                                ? null
+                                                : _onRelatedLoadMorePressed,
+                                            icon: _relatedLoadingMore
+                                                ? const SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: AppColors.primary,
+                                                    ),
+                                                  )
+                                                : const Icon(
+                                                    Icons.expand_more_rounded,
+                                                    size: 22,
+                                                  ),
+                                            label: Text(
+                                              _relatedLoadingMore
+                                                  ? 'Загрузка…'
+                                                  : 'Загрузить ещё',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor:
+                                                  AppColors.primary,
+                                              side: const BorderSide(
+                                                color: AppColors.primary,
+                                                width: 1.4,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 20,
+                                                vertical: 12,
+                                              ),
+                                            ),
+                                          )
+                                        : const SizedBox(height: 8),
+                              ),
+                            ],
                           ],
                         ],
                       ),
                     ),
                   ],
+                ),
                 ),
               ),
             ),

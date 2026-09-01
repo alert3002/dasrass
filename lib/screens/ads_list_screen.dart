@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/dastrass_api.dart';
 import '../services/listing_refresh_hub.dart';
+import '../services/yandex_ads_config.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
 import '../utils/board_filter_config.dart';
@@ -995,7 +996,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
                       ),
                     ),
                   ),
-                  AdListingSliverGrid(ads: _ads.cast<Map<String, dynamic>>()),
+                  AdListingSliverGrid(
+                    ads: _ads.cast<Map<String, dynamic>>(),
+                    inlineAdInterval: YandexAdsConfig.adsListInterval,
+                  ),
                   _buildLoadMoreSliver(),
                   const SliverToBoxAdapter(child: SizedBox(height: 24)),
                 ],
@@ -1042,6 +1046,7 @@ class _AdsListScreenState extends State<AdsListScreen> {
                     ads: _ads.cast<Map<String, dynamic>>(),
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
+                    inlineAdInterval: YandexAdsConfig.adsListInterval,
                   ),
                 ],
               ),
@@ -1626,7 +1631,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
       );
     }
 
-    return AdListingSliverGrid(ads: _ads.cast<Map<String, dynamic>>());
+    return AdListingSliverGrid(
+      ads: _ads.cast<Map<String, dynamic>>(),
+      inlineAdInterval: YandexAdsConfig.adsListInterval,
+    );
   }
 
   Widget _buildLoadMoreSliver() {

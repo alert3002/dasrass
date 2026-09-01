@@ -16,14 +16,19 @@ import '../theme/app_theme.dart';
 class YandexAdSlot extends StatefulWidget {
   const YandexAdSlot({
     super.key,
+    this.unitId,
     this.height,
     this.placeholder,
     this.borderRadius = 12,
     this.margin = EdgeInsets.zero,
     this.decorate = true,
+    this.inlineMaxHeight,
     this.onFailed,
     this.onLoaded,
   });
+
+  /// ID блока РСЯ. По умолчанию — плитка в списке объявлений.
+  final String? unitId;
 
   /// Точная высота блока: ячейка сетки или страница слайдера.
   /// Без неё блок сам подстраивается под высоту креатива.
@@ -41,6 +46,9 @@ class YandexAdSlot extends StatefulWidget {
   /// Подложка и скругление. В слайдере не нужны — там своя рамка.
   final bool decorate;
 
+  /// Макс. высота inline-баннера (главная). Без [height] — для BannerAdSize.inline.
+  final double? inlineMaxHeight;
+
   final VoidCallback? onFailed;
   final VoidCallback? onLoaded;
 
@@ -54,6 +62,7 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
   bool _loaded = false;
   bool _failed = false;
   int? _requestedWidth;
+  double? _creativeHeight;
 
   @override
   void dispose() {
@@ -69,7 +78,7 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
   }
 
   Future<void> _createAndLoad(int width, double maxHeightPx) async {
-    final unitId = YandexAdsConfig.homeUnitId;
+    final unitId = widget.unitId ?? YandexAdsConfig.listUnitId;
     if (unitId.isEmpty) {
       _markFailed();
       return;
@@ -87,9 +96,15 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
     _stateSub = banner.loadStateStream.listen((state) {
       if (!mounted) return;
       if (state is BannerAdLoadStateLoaded) {
-        setState(() => _loaded = true);
+        setState(() {
+          _loaded = true;
+          _creativeHeight = state.height.toDouble();
+        });
         widget.onLoaded?.call();
       } else if (state is BannerAdLoadStateError) {
+        // Причина отказа видна в logcat/консоли — без неё «рекламы нет»
+        // не отличить от неверного unit id или бана площадки.
+        debugPrint('YandexAds: ${state.error}');
         _markFailed();
       }
     });
@@ -100,7 +115,8 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
       await AppTracking.requestIfNeeded();
       if (!mounted) return;
       await banner.load(AdRequest(adUnitId: unitId));
-    } catch (_) {
+    } catch (e) {
+      debugPrint('YandexAds: load failed for $unitId — $e');
       if (mounted) _markFailed();
       return;
     }
@@ -123,6 +139,7 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
         if (width <= 0) return const SizedBox.shrink();
 
         final maxHeightPx = widget.height ??
+            widget.inlineMaxHeight ??
             (constraints.maxHeight.isFinite && constraints.maxHeight > 0
                 ? constraints.maxHeight
                 : MediaQuery.sizeOf(context).height * 0.45);
@@ -140,6 +157,7 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
             setState(() {
               _banner = null;
               _loaded = false;
+              _creativeHeight = null;
             });
           });
         }
@@ -159,8 +177,9 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
           }
         }
 
-        // Точный размер задан родителем: держим креатив по центру, а сверху
-        // до загрузки показываем заглушку — визуально это обычная карточка.
+        // Точный размер задан родителем: отдаём платформенному view всю клетку,
+        // раскладку внутри делает сам SDK. Сверху до загрузки лежит заглушка —
+        // визуально это обычная карточка.
         if (widget.height != null) {
           return SizedBox(
             height: widget.height,
@@ -174,7 +193,7 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
                       borderRadius: BorderRadius.circular(widget.borderRadius),
                     ),
                   ),
-                if (ad != null) Center(child: ad),
+                if (ad != null) SizedBox.expand(child: ad),
                 if (!_loaded && widget.placeholder != null)
                   widget.placeholder!,
               ],
@@ -199,6 +218,19 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
           );
         }
 
+        final displayHeight = _creativeHeight ?? 0;
+
+        Widget sizedAd;
+        if (displayHeight > 0) {
+          sizedAd = SizedBox(
+            width: double.infinity,
+            height: displayHeight,
+            child: ad,
+          );
+        } else {
+          sizedAd = ad;
+        }
+
         return Padding(
           padding: widget.margin,
           child: widget.decorate
@@ -208,9 +240,9 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
                     borderRadius: BorderRadius.circular(widget.borderRadius),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: Center(child: ad),
+                  child: sizedAd,
                 )
-              : Center(child: ad),
+              : sizedAd,
         );
       },
     );
