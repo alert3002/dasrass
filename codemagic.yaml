@@ -39,6 +39,11 @@ workflows:
         API_BASE: https://api.dasrass.com/api
         APP_STORE_APPLE_ID: 6783342154
     scripts:
+      - name: Disable Swift Package Manager
+        script: |
+          # YandexMobileAds/AppMetrica + Flutter SPM → Duplicate ExtractAppIntentsMetadata.
+          # Танҳо CocoaPods (Podfile бо static linkage).
+          flutter config --no-enable-swift-package-manager
       - name: Flutter packages
         script: flutter pub get
       - name: Pod install
@@ -63,6 +68,7 @@ workflows:
           echo "BUILD_NUM=$BUILD_NUM" >> $CM_ENV
       - name: Build IPA
         script: |
+          flutter config --no-enable-swift-package-manager
           flutter build ipa --release \
             --build-name=1.0.11 \
             --build-number=$BUILD_NUM \

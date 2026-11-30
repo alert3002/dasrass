@@ -4,7 +4,8 @@
 #      как static_framework, и при динамической линковке pod install падает
 #      («transitive dependencies that include statically linked binaries»).
 #      Совсем убирать use_frameworks! нельзя: Swift-поды Firebase требуют модулей.
-platform :ios, '13.0'
+# Flutter 3.38+ / Xcode archive: min 15.0 (вагарна build худ Podfile-ро «Upgrading» мекунад).
+platform :ios, '15.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
