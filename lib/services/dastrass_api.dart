@@ -310,33 +310,22 @@ class DastrassApi {
   // ——— публичные методы (как api.js) ———
 
   Future<List<dynamic>> categories({bool forceRefresh = false}) async {
+    Future<List<dynamic>> fetchCats() async {
+      final data = await get('/categories/');
+      if (data is Map && data['results'] is List) {
+        return List<dynamic>.from(data['results'] as List);
+      }
+      return [];
+    }
+
     if (forceRefresh) {
       _listCacheMem.remove('categories');
       final p = await SharedPreferences.getInstance();
       await p.remove(_cacheKey('categories'));
-      return _loadListNetworkFirst(
-        name: 'categories',
-        fetch: () async {
-          final data = await get('/categories/');
-          if (data is Map && data['results'] is List) {
-            return List<dynamic>.from(data['results'] as List);
-          }
-          return [];
-        },
-      );
     }
-    // Аз кэш (хона аллакай бор кардааст) — кушодани бахш суст намешавад.
-    return _loadListWithCache(
-      name: 'categories',
-      ttl: const Duration(hours: 6),
-      fetch: () async {
-        final data = await get('/categories/');
-        if (data is Map && data['results'] is List) {
-          return List<dynamic>.from(data['results'] as List);
-        }
-        return [];
-      },
-    );
+    // Network-first + диск fallback. Суратҳо (CachedNetworkImage) бо ?v=mtime
+    // танҳо ҳангоми иваз шудани файл дар админка дубора бор мешаванд.
+    return _loadListNetworkFirst(name: 'categories', fetch: fetchCats);
   }
 
   /// Синхронӣ аз RAM — барои фавран нишон додани сарлавҳа/пилҳо.
@@ -558,6 +547,15 @@ class DastrassApi {
         return [];
       },
     );
+  }
+
+  /// Юридическая страница (terms | privacy) — текст из админки.
+  Future<Map<String, dynamic>> legalPage(String slug) async {
+    final s = slug.trim().toLowerCase();
+    final data = await get('/legal/$s/');
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return {};
   }
 
   Future<Map<String, dynamic>> requestOtp(String phone9, bool agree) async {

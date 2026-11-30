@@ -1,35 +1,45 @@
 import 'package:flutter/material.dart';
 
-/// Логотип dastrass — мисли `frontend/public/logo1.jpg` (`.header-logo-img`).
+/// Логотип — расми 2 (D), гирд, ҳалқа = ранги бренд #005BFE.
 class DastrassLogo extends StatelessWidget {
   const DastrassLogo({
     super.key,
     this.onTap,
-    this.height = 42,
-    this.maxWidth = 180,
+    this.height = 40,
+    this.maxWidth = 40,
     this.semanticLabel = 'dastrass',
+    this.borderRadius = 999,
   });
 
   final VoidCallback? onTap;
   final double height;
   final double maxWidth;
   final String semanticLabel;
+  final double borderRadius;
 
-  static const String assetPath = 'assets/images/logo1.jpg';
+  static const String assetPath = 'assets/images/logo1.png';
+  static const Color brand = Color(0xFF005BFE);
 
   @override
   Widget build(BuildContext context) {
-    final img = Image.asset(
+    final size = height;
+    Widget img = Image.asset(
       assetPath,
-      height: height,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      errorBuilder: (_, _, _) => _WordmarkFallback(height: height),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (_, _, _) => _WordmarkFallback(height: size),
     );
+    // Asset аллакай гирд + ҳалқаи #005BFE; танҳо ClipOval.
+    img = ClipOval(child: img);
 
     Widget child = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: height),
-      child: img,
+      constraints: BoxConstraints(
+        maxWidth: maxWidth.clamp(size, 180),
+        maxHeight: size,
+      ),
+      child: SizedBox(width: size, height: size, child: img),
     );
 
     if (onTap != null) {
@@ -38,7 +48,7 @@ class DastrassLogo extends StatelessWidget {
         button: true,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          customBorder: const CircleBorder(),
           child: child,
         ),
       );
@@ -55,17 +65,21 @@ class _WordmarkFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
+      width: height,
       height: height,
-      child: const Center(
-        child: Text(
-          'DASRASS',
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 11,
-            letterSpacing: 1.2,
-            color: Color(0xFF005BFE),
-          ),
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: DastrassLogo.brand,
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        'D',
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: height * 0.55,
+          color: Colors.white,
+          height: 1,
         ),
       ),
     );

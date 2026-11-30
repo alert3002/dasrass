@@ -18,7 +18,8 @@ class AppColors {
   static const Color textDark = Color(0xFFE8ECF4);
   static const Color mutedDark = Color(0x8AFFFFFF);
 
-  static const Color bgLight = Color(0xFFF6F8FF);
+  /// Якранг бо карточка — ки панелҳои сафед аз фон «ҷудо» нашаванд.
+  static const Color bgLight = Color(0xFFFFFFFF);
   static const Color cardLight = Color(0xFFFFFFFF);
   static const Color textLight = Color(0xFF1A1F36);
 

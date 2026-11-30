@@ -52,6 +52,128 @@ class AdListingGridMetrics {
       tileHeight: mediaHeight + bodyHeight,
     );
   }
+
+  /// Баннер пурра = баландии сурати як карточкаи объявление.
+  double get fullWidthAdHeight => mediaHeight;
+}
+
+class _AdSlotEntry {
+  const _AdSlotEntry(this.slot);
+  final int slot;
+}
+
+/// Вставка рекламы каждые [step] объявлений.
+///
+/// Для сетки 2×N реклама — полная ширина (место 2 карточек).
+/// Если рекламы нет — слот убирается, пустого места не остаётся.
+mixin _InlineAdSlots<T extends StatefulWidget> on State<T> {
+  final _emptyAdSlots = <int>{};
+
+  /// Блоки: карточка | рекламный слот. [step] == 0 — без рекламы.
+  List<Object> withAdSlots(List<Map<String, dynamic>> visible, int step) {
+    final out = <Object>[];
+    for (var i = 0; i < visible.length; i++) {
+      out.add(visible[i]);
+      final count = i + 1;
+      if (step > 0 && count % step == 0 && !_emptyAdSlots.contains(count)) {
+        out.add(_AdSlotEntry(count));
+      }
+    }
+    return out;
+  }
+
+  Widget _adTile(int slot, AdListingGridMetrics m, {required bool fullWidth}) {
+    // Пурра = баландии сурати карточка; ним = ҳамон сурат.
+    final h = fullWidth ? m.fullWidthAdHeight : m.mediaHeight;
+    return YandexAdSlot(
+      key: ValueKey('listing-ad-$slot'),
+      unitId: YandexAdsConfig.listUnitId,
+      height: h,
+      fitCreativeHeight: false,
+      fillSlot: true,
+      borderRadius: fullWidth ? 16 : 12,
+      placeholder: ShimmerBox(height: h, borderRadius: fullWidth ? 16 : 12),
+      onFailed: () {
+        if (mounted) setState(() => _emptyAdSlots.add(slot));
+      },
+    );
+  }
+
+  /// Қаторҳои 2-сутуна + баннерҳои пурра пас аз ҳар [step] эълон.
+  List<Widget> buildGridRows({
+    required List<Map<String, dynamic>> visible,
+    required AdListingGridMetrics m,
+    required int step,
+    bool favoritesListMode = false,
+    VoidCallback? onRemovedFromFavorites,
+  }) {
+    final rows = <Widget>[];
+    var i = 0;
+    while (i < visible.length) {
+      final left = visible[i];
+      final hasRight = i + 1 < visible.length;
+      final right = hasRight ? visible[i + 1] : null;
+      final from = i + 1;
+      final to = hasRight ? i + 2 : i + 1;
+
+      // Фосилаи қабл аз баннер камтар — ҷои холии боло кам мешавад.
+      var adAfterThisRow = false;
+      for (var count = from; count <= to; count++) {
+        if (step > 0 &&
+            count % step == 0 &&
+            !_emptyAdSlots.contains(count)) {
+          adAfterThisRow = true;
+          break;
+        }
+      }
+
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: adAfterThisRow ? 4 : m.gap),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _tile(
+                  ad: left,
+                  metrics: m,
+                  favoritesListMode: favoritesListMode,
+                  onRemovedFromFavorites: onRemovedFromFavorites,
+                ),
+              ),
+              SizedBox(width: m.gap),
+              Expanded(
+                child: right != null
+                    ? _tile(
+                        ad: right,
+                        metrics: m,
+                        favoritesListMode: favoritesListMode,
+                        onRemovedFromFavorites: onRemovedFromFavorites,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      for (var count = from; count <= to; count++) {
+        if (step > 0 &&
+            count % step == 0 &&
+            !_emptyAdSlots.contains(count)) {
+          rows.add(
+            Padding(
+              padding: EdgeInsets.only(bottom: m.gap),
+              child: _adTile(count, m, fullWidth: true),
+            ),
+          );
+        }
+      }
+
+      i = to;
+    }
+    return rows;
+  }
 }
 
 /// Сетка 2×N с фиксированной высотой плитки (главная, категории, похожие).
@@ -74,7 +196,7 @@ class AdListingGrid extends StatefulWidget {
   final bool favoritesListMode;
   final VoidCallback? onRemovedFromFavorites;
 
-  /// Через сколько карточек ставить рекламную плитку. 0 — без рекламы.
+  /// Через сколько объявлений ставить полный баннер (место 2 карточек). 0 — без.
   final int inlineAdInterval;
 
   @override
@@ -85,71 +207,34 @@ class _AdListingGridState extends State<AdListingGrid> with _InlineAdSlots {
   @override
   Widget build(BuildContext context) {
     final visible = adsWithListingPhotos(widget.ads);
-    final entries = withAdSlots(visible, widget.inlineAdInterval);
     return LayoutBuilder(
       builder: (context, constraints) {
         final m = AdListingGridMetrics.forWidth(constraints.maxWidth);
-        return GridView.builder(
+        final rows = buildGridRows(
+          visible: visible,
+          m: m,
+          step: widget.inlineAdInterval,
+          favoritesListMode: widget.favoritesListMode,
+          onRemovedFromFavorites: widget.onRemovedFromFavorites,
+        );
+
+        if (widget.shrinkWrap) {
+          return Padding(
+            padding: widget.padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: rows,
+            ),
+          );
+        }
+
+        return ListView(
           padding: widget.padding,
-          shrinkWrap: widget.shrinkWrap,
-          physics: widget.physics ??
-              (widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null),
-          gridDelegate: _gridDelegate(m),
-          itemCount: entries.length,
-          itemBuilder: (context, i) {
-            final entry = entries[i];
-            if (entry is _AdSlotEntry) {
-              return _adTile(entry.slot, m);
-            }
-            return _tile(
-              ad: entry as Map<String, dynamic>,
-              metrics: m,
-              favoritesListMode: widget.favoritesListMode,
-              onRemovedFromFavorites: widget.onRemovedFromFavorites,
-            );
-          },
+          physics: widget.physics,
+          children: rows,
         );
       },
-    );
-  }
-}
-
-class _AdSlotEntry {
-  const _AdSlotEntry(this.slot);
-  final int slot;
-}
-
-/// Вставка рекламных плиток между карточками для всех раскладок списка.
-mixin _InlineAdSlots<T extends StatefulWidget> on State<T> {
-  /// Позиции, где рекламы не оказалось — плитку больше не строим, чтобы
-  /// на её месте не осталось пустого прямоугольника.
-  final _emptyAdSlots = <int>{};
-
-  /// Карточки и рекламные плитки в порядке вывода. [step] == 0 — без рекламы.
-  List<Object> withAdSlots(List<Map<String, dynamic>> visible, int step) {
-    final out = <Object>[];
-    for (var i = 0; i < visible.length; i++) {
-      final isAdSlot = step > 0 && i > 0 && i % step == 0;
-      if (isAdSlot && !_emptyAdSlots.contains(i)) {
-        out.add(_AdSlotEntry(i));
-      }
-      out.add(visible[i]);
-    }
-    return out;
-  }
-
-  Widget _adTile(int slot, AdListingGridMetrics m) {
-    return SizedBox(
-      height: m.tileHeight,
-      child: YandexAdSlot(
-        key: ValueKey('listing-ad-$slot'),
-        unitId: YandexAdsConfig.listUnitId,
-        height: m.tileHeight,
-        placeholder: AdCardSkeleton(mediaHeight: m.mediaHeight),
-        onFailed: () {
-          if (mounted) setState(() => _emptyAdSlots.add(slot));
-        },
-      ),
     );
   }
 }
@@ -179,7 +264,7 @@ class AdListingList extends StatefulWidget {
   final bool favoritesListMode;
   final VoidCallback? onRemovedFromFavorites;
 
-  /// Через сколько карточек ставить рекламную плитку. 0 — без рекламы.
+  /// Через сколько карточек ставить рекламный баннер. 0 — без рекламы.
   final int inlineAdInterval;
 
   @override
@@ -200,10 +285,12 @@ class _AdListingListState extends State<AdListingList> with _InlineAdSlots {
           physics: widget.physics ??
               (widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null),
           itemCount: entries.length,
-          separatorBuilder: (_, __) => SizedBox(height: m.gap),
+          separatorBuilder: (_, _) => SizedBox(height: m.gap),
           itemBuilder: (context, i) {
             final entry = entries[i];
-            if (entry is _AdSlotEntry) return _adTile(entry.slot, m);
+            if (entry is _AdSlotEntry) {
+              return _adTile(entry.slot, m, fullWidth: true);
+            }
             return _tile(
               ad: entry as Map<String, dynamic>,
               metrics: m,
@@ -234,7 +321,7 @@ class AdListingSliverGrid extends StatefulWidget {
   final List<Map<String, dynamic>> ads;
   final EdgeInsetsGeometry padding;
 
-  /// Через сколько карточек ставить рекламную плитку. 0 — без рекламы.
+  /// Через сколько объявлений ставить полный баннер. 0 — без рекламы.
   final int inlineAdInterval;
 
   @override
@@ -246,36 +333,26 @@ class _AdListingSliverGridState extends State<AdListingSliverGrid>
   @override
   Widget build(BuildContext context) {
     final visible = adsWithListingPhotos(widget.ads);
-    final entries = withAdSlots(visible, widget.inlineAdInterval);
     return SliverPadding(
       padding: widget.padding,
       sliver: SliverLayoutBuilder(
         builder: (context, constraints) {
           final m = AdListingGridMetrics.forWidth(constraints.crossAxisExtent);
-          return SliverGrid(
-            gridDelegate: _gridDelegate(m),
+          final rows = buildGridRows(
+            visible: visible,
+            m: m,
+            step: widget.inlineAdInterval,
+          );
+          return SliverList(
             delegate: SliverChildBuilderDelegate(
-              (context, i) {
-                final entry = entries[i];
-                if (entry is _AdSlotEntry) return _adTile(entry.slot, m);
-                return _tile(ad: entry as Map<String, dynamic>, metrics: m);
-              },
-              childCount: entries.length,
+              (context, i) => rows[i],
+              childCount: rows.length,
             ),
           );
         },
       ),
     );
   }
-}
-
-SliverGridDelegateWithFixedCrossAxisCount _gridDelegate(AdListingGridMetrics m) {
-  return SliverGridDelegateWithFixedCrossAxisCount(
-    crossAxisCount: 2,
-    mainAxisSpacing: m.gap,
-    crossAxisSpacing: m.gap,
-    mainAxisExtent: m.tileHeight,
-  );
 }
 
 Widget _tile({

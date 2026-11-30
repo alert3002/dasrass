@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../theme/app_theme.dart';
 import 'dastrass_logo.dart';
 
-/// Верхняя полоса: logo1.jpg + колокол (меню ва Reels танҳо дар таб-бар).
+/// Верхняя полоса: логотип + колокол (меню ва Reels танҳо дар таб-бар).
 class DastrassTopBar extends StatelessWidget {
   const DastrassTopBar({
     super.key,
@@ -47,7 +47,7 @@ class DastrassTopBar extends StatelessWidget {
           ),
           const SizedBox(width: 10),
         ],
-        DastrassLogo(onTap: () => context.go('/home'), height: 38, maxWidth: 140),
+        DastrassLogo(onTap: () => context.go('/home'), height: 40, maxWidth: 40),
         const Spacer(),
         _BellWithBadge(
           count: notificationCount,

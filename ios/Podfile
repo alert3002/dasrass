@@ -37,6 +37,8 @@ target 'Runner' do
   use_modular_headers!
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  # iOS native SDK version pin (requested): 8.7.1
+  pod 'YandexMobileAds', '~> 8.7.1'
   target 'RunnerTests' do
     inherit! :search_paths
   end

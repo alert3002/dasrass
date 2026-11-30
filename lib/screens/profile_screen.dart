@@ -1179,10 +1179,52 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 16),
+            _buildLegalDocsSection(onBg, muted, cardBg, border),
+            const SizedBox(height: 16),
             _buildDeleteAccountSection(onBg, muted, cardBg, border),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildLegalDocsSection(Color onBg, Color muted, Color cardBg, Color border) {
+    return Container(
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF1A2230)
+                  : const Color(0xFFF1F3F5),
+              border: Border(bottom: BorderSide(color: border.withValues(alpha: 0.25))),
+            ),
+            child: Text('Документы', style: TextStyle(fontWeight: FontWeight.w700, color: onBg)),
+          ),
+          ListTile(
+            title: Text('Пользовательское соглашение', style: TextStyle(fontWeight: FontWeight.w600, color: onBg)),
+            subtitle: Text('Условия использования сервиса', style: TextStyle(color: muted, fontSize: 13)),
+            trailing: Icon(Icons.chevron_right_rounded, color: muted),
+            onTap: () => context.push('/terms'),
+          ),
+          Divider(height: 1, color: border.withValues(alpha: 0.25)),
+          ListTile(
+            title: Text('Политика конфиденциальности', style: TextStyle(fontWeight: FontWeight.w600, color: onBg)),
+            subtitle: Text('Как обрабатываются персональные данные', style: TextStyle(color: muted, fontSize: 13)),
+            trailing: Icon(Icons.chevron_right_rounded, color: muted),
+            onTap: () => context.push('/privacy'),
+          ),
+        ],
+      ),
     );
   }
 

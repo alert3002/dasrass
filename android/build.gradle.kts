@@ -2,6 +2,14 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Yandex Mobile Ads 8.7+ — дигар дар Maven Central нест.
+        maven {
+            url = uri("https://ads.maven.yandex.net/")
+            content {
+                includeGroup("com.yandex.android")
+                includeGroupAndSubgroups("com.yandex.ads")
+            }
+        }
     }
 }
 

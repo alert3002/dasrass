@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
 import '../utils/category_icons.dart';
+import '../utils/image_quality.dart';
 import 'shimmer_skeleton.dart';
 
 /// Плитка категории на шаге «Добавить» — мисли `.add-ad-category-tile`.
@@ -50,15 +51,31 @@ class AddAdCategoryTile extends StatelessWidget {
                 child: ColoredBox(
                   color: _imageBoxBg(context),
                   child: iconUrl.isNotEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 2),
-                          child: CachedNetworkImage(
-                            imageUrl: iconUrl,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.center,
-                            fadeInDuration: const Duration(milliseconds: 180),
-                            errorWidget: (_, __, ___) => _IconFallback(slug: slug),
-                          ),
+                      ? LayoutBuilder(
+                          builder: (context, constraints) {
+                            final logicalW = constraints.maxWidth.isFinite
+                                ? constraints.maxWidth
+                                : imageHeight;
+                            return CachedNetworkImage(
+                              // Сурат аз админка (Category.icon → icon_url).
+                              imageUrl: iconUrl,
+                              cacheKey: iconUrl,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.centerRight,
+                              width: double.infinity,
+                              height: imageHeight,
+                              fadeInDuration:
+                                  const Duration(milliseconds: 180),
+                              memCacheWidth: imageMemCachePixels(
+                                context,
+                                logicalW.clamp(72.0, 240.0),
+                                scale: 2.0,
+                              ),
+                              filterQuality: FilterQuality.high,
+                              errorWidget: (_, __, ___) =>
+                                  _IconFallback(slug: slug),
+                            );
+                          },
                         )
                       : _IconFallback(slug: slug),
                 ),

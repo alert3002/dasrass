@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../widgets/ad_listing_grid.dart';
 import '../widgets/ad_listing_layout.dart';
+import '../widgets/home_slider.dart';
 import '../widgets/home_stories.dart';
 
 import '../services/dastrass_api.dart';
@@ -14,6 +15,7 @@ import '../services/yandex_ads_config.dart';
 import '../theme/app_theme.dart';
 import '../utils/category_icons.dart';
 import '../utils/ad_format.dart';
+import '../utils/image_quality.dart';
 import '../utils/network_error_message.dart';
 import '../widgets/dastrass_mobile_tab_bar.dart';
 import '../widgets/progressive_network_image.dart';
@@ -518,11 +520,16 @@ class _HomeAdSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Desktop side: ~баландии сурати карточка (на аз ҳад калон).
+    final maxH = (MediaQuery.sizeOf(context).width * 0.22).clamp(140.0, 220.0);
     return YandexAdSlot(
       key: const ValueKey('home-ad-side'),
       unitId: YandexAdsConfig.homeBannerUnitId,
       borderRadius: 16,
-      inlineMaxHeight: 250,
+      height: maxH,
+      fillSlot: true,
+      fitCreativeHeight: false,
+      inlineMaxHeight: maxH,
     );
   }
 }
@@ -551,7 +558,7 @@ class _HomeMainColumn extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!wide) const _HomeTopBanner(),
+        if (!wide) const HomeSlider(),
         if (wide)
           _HomeCategoryTwoRows(categories: data.categories)
         else
@@ -657,45 +664,6 @@ class _HomeData {
 
   final List<dynamic> categories;
 }
-
-/// Верхний баннер РСЯ вместо слайдера (слайдер остаётся только на сайте).
-class _HomeTopBanner extends StatefulWidget {
-  const _HomeTopBanner();
-
-  /// Как у прежнего слайдера (~390×178): заметный, но без пустых полей.
-  static const double _kAspect = 178 / 390;
-
-  @override
-  State<_HomeTopBanner> createState() => _HomeTopBannerState();
-}
-
-class _HomeTopBannerState extends State<_HomeTopBanner> {
-  bool _failed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    if (_failed) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bannerHeight = constraints.maxWidth * _HomeTopBanner._kAspect;
-          return YandexAdSlot(
-            key: const ValueKey('home-top-banner'),
-            unitId: YandexAdsConfig.homeBannerUnitId,
-            borderRadius: 16,
-            inlineMaxHeight: bannerHeight,
-            onFailed: () {
-              if (mounted) setState(() => _failed = true);
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
 
 class _HomeCategoryTwoRows extends StatelessWidget {
   const _HomeCategoryTwoRows({required this.categories});
@@ -883,11 +851,19 @@ class _HomeCategoryCell extends StatelessWidget {
                     child: iconUrl.isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: iconUrl,
+                            cacheKey: iconUrl,
                             fit: BoxFit.cover,
                             alignment: Alignment.centerRight,
                             width: double.infinity,
                             height: imageHeight,
-                            errorWidget: (_, _, _) => _CategoryIconFallback(icon: fallbackIcon),
+                            memCacheWidth: imageMemCachePixels(
+                              context,
+                              (width ?? imageHeight).clamp(72.0, 220.0),
+                              scale: 2.0,
+                            ),
+                            filterQuality: FilterQuality.high,
+                            errorWidget: (_, _, _) =>
+                                _CategoryIconFallback(icon: fallbackIcon),
                           )
                         : _CategoryIconFallback(icon: fallbackIcon),
                   ),

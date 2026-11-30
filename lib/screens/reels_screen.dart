@@ -777,9 +777,11 @@ class _ReelSlide extends StatelessWidget {
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
+        filterQuality: FilterQuality.high,
         fadeInDuration: const Duration(milliseconds: 150),
         placeholder: (context, _) => const ShimmerBox(borderRadius: 0),
-        errorWidget: (context, _, error) => const ColoredBox(color: Color(0xFF0A0A0B)),
+        errorWidget: (context, _, error) =>
+            const ColoredBox(color: Color(0xFF0A0A0B)),
       );
     }
     return const ShimmerBox(borderRadius: 0);

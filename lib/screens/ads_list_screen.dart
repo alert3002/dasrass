@@ -45,6 +45,7 @@ class AdsListScreen extends StatefulWidget {
 
 class _AdsListScreenState extends State<AdsListScreen> {
   static const int _kCategoryPageSize = 20;
+  static const int _kAuthorPageSize = 10;
   late Map<String, String> _filters;
   List<dynamic> _categories = [];
   List<Map<String, dynamic>> _localities = [];
@@ -73,6 +74,8 @@ class _AdsListScreenState extends State<AdsListScreen> {
       !_isAuthorMode &&
       (_filters['q'] ?? '').trim().isNotEmpty;
   bool get _hasMoreAds => _ads.isNotEmpty && _ads.length < _totalCount;
+  bool get _supportsPaging =>
+      _categoryMode || _isSearchMode || _isAuthorMode;
 
   int _listingsEpoch = ListingRefreshHub.instance.epoch;
 
@@ -115,9 +118,7 @@ class _AdsListScreenState extends State<AdsListScreen> {
   }
 
   void _onCategoryScroll() {
-    if ((!_categoryMode && !_isSearchMode) ||
-        !_categoryScrollController.hasClients)
-      return;
+    if (!_supportsPaging || !_categoryScrollController.hasClients) return;
     final pos = _categoryScrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 320) {
       _triggerAutoLoadMore();
@@ -127,9 +128,10 @@ class _AdsListScreenState extends State<AdsListScreen> {
   void _scheduleContentFitCheck() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
-          (!_categoryMode && !_isSearchMode) ||
-          !_categoryScrollController.hasClients)
+          !_supportsPaging ||
+          !_categoryScrollController.hasClients) {
         return;
+      }
       final pos = _categoryScrollController.position;
       final nearBottom = pos.pixels >= pos.maxScrollExtent - 320;
       final shortContent = pos.maxScrollExtent <= 80;
@@ -232,16 +234,22 @@ class _AdsListScreenState extends State<AdsListScreen> {
       if (exactVolume != null && exactVolume.isNotEmpty) {
         q['volume_min'] = exactVolume;
       }
-      q.putIfAbsent(
-        'limit',
-        () => (_categoryMode || _isSearchMode) ? '$_kCategoryPageSize' : '40',
-      );
+      if (_isAuthorMode) {
+        q['limit'] = '$_kAuthorPageSize';
+      } else {
+        q.putIfAbsent(
+          'limit',
+          () => (_categoryMode || _isSearchMode)
+              ? '$_kCategoryPageSize'
+              : '40',
+        );
+      }
       if (!_isAuthorMode) {
         q['has_image'] = '1';
         // Категория / подкатегория / поиск — омехта (рандом), на подряд.
         q['shuffle'] = '1';
       }
-      if ((_categoryMode || _isSearchMode) && append) {
+      if (_supportsPaging && append) {
         if (q['shuffle'] == '1') {
           final exclude = _ads
               .map((a) => '${(a as Map)['id'] ?? ''}')
@@ -298,7 +306,9 @@ class _AdsListScreenState extends State<AdsListScreen> {
         _showLoadMoreButton = false;
       });
       _loadMoreFallbackTimer?.cancel();
-      if (fromAuto) _scheduleContentFitCheck();
+      if (fromAuto || (!append && _supportsPaging)) {
+        _scheduleContentFitCheck();
+      }
     } catch (e) {
       _perfLog('ads ERROR: $e');
       if (!mounted) return;
@@ -1019,14 +1029,18 @@ class _AdsListScreenState extends State<AdsListScreen> {
       ),
       body: RefreshIndicator(
         color: AppColors.primary,
-        onRefresh: _loadAds,
+        onRefresh: () => _loadAds(forceRefresh: true),
         child: _adsLoading && _ads.isEmpty
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                children: const [AdsGridSkeleton(itemCount: 6)],
+                children: [
+                  if (_isAuthorMode) _buildAuthorIntro(context),
+                  const AdsGridSkeleton(itemCount: 6),
+                ],
               )
             : _ads.isEmpty
             ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   if (_isAuthorMode) _buildAuthorIntro(context),
                   const SizedBox(height: 48),
@@ -1038,16 +1052,18 @@ class _AdsListScreenState extends State<AdsListScreen> {
                   ),
                 ],
               )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
-                children: [
-                  if (_isAuthorMode) _buildAuthorIntro(context),
-                  AdListingList(
+            : CustomScrollView(
+                controller: _categoryScrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  if (_isAuthorMode)
+                    SliverToBoxAdapter(child: _buildAuthorIntro(context)),
+                  AdListingSliverGrid(
                     ads: _ads.cast<Map<String, dynamic>>(),
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
                     inlineAdInterval: YandexAdsConfig.adsListInterval,
                   ),
+                  _buildLoadMoreSliver(),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
                 ],
               ),
       ),
@@ -1638,7 +1654,7 @@ class _AdsListScreenState extends State<AdsListScreen> {
   }
 
   Widget _buildLoadMoreSliver() {
-    if ((!_categoryMode && !_isSearchMode) || !_hasMoreAds) {
+    if (!_supportsPaging || !_hasMoreAds) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 

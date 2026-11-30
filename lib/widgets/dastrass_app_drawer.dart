@@ -95,13 +95,16 @@ class _DastrassAppDrawerState extends State<DastrassAppDrawer> {
             Row(
               children: [
                 Expanded(
-                  child: DastrassLogo(
-                    onTap: () {
-                      _close();
-                      context.go('/home');
-                    },
-                    height: 42,
-                    maxWidth: 180,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: DastrassLogo(
+                      onTap: () {
+                        _close();
+                        context.go('/home');
+                      },
+                      height: 44,
+                      maxWidth: 44,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),

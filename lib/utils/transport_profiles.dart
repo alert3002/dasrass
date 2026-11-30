@@ -107,13 +107,60 @@ bool _isSimpleTransportListingSlug(String slug) {
   if (s.isEmpty) return false;
   return s == 'avtoservis-i-remont' ||
       s.contains('avtoservis') ||
+      s.contains('avto-servis') ||
       s == 'printsepy-i-konteynery' ||
       s.contains('printsep') ||
+      s.contains('pritsep') ||
       s.contains('pricep') ||
       s.contains('polupricep') ||
       s.contains('konteyner') ||
       s == 'drugoy-transport' ||
       s.contains('drugoy-transport');
+}
+
+/// Запчасти / автосервис / прицепы: в карточке только «Состояние».
+bool isConditionOnlyTransportBoardContext(
+  String? categorySlug,
+  String? subcategorySlug, [
+  List<String> subcategoryPathSlugs = const [],
+  String? categoryName,
+  String? subcategoryName,
+]) {
+  if (isPartsAccessoriesContext(
+        categorySlug,
+        subcategorySlug,
+        subcategoryPathSlugs,
+      ) ||
+      isSimpleTransportListingContext(
+        categorySlug,
+        subcategorySlug,
+        subcategoryPathSlugs,
+      )) {
+    return true;
+  }
+  final names =
+      '${categoryName ?? ''} ${subcategoryName ?? ''} ${categorySlug ?? ''} ${subcategorySlug ?? ''} ${subcategoryPathSlugs.join(' ')}'
+          .toLowerCase();
+  if (names.contains('запчаст') ||
+      names.contains('принадлежн') ||
+      names.contains('zapchast') ||
+      names.contains('prinadlezh')) {
+    return true;
+  }
+  if (names.contains('автосервис') ||
+      names.contains('avtoservis') ||
+      (names.contains('сервис') && names.contains('ремонт'))) {
+    return true;
+  }
+  if (names.contains('прицеп') ||
+      names.contains('контейнер') ||
+      names.contains('pricep') ||
+      names.contains('printsep') ||
+      names.contains('pritsep') ||
+      names.contains('konteyner')) {
+    return true;
+  }
+  return false;
 }
 
 bool isSimpleTransportListingContext(

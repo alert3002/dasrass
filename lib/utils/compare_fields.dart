@@ -444,6 +444,18 @@ List<CompareRow> _electronicsConditionDetailRows() {
   ];
 }
 
+/// Запчасти / автосервис / прицепы: только Состояние (без Год / КПП / Топливо).
+List<CompareRow> _partsConditionDetailRows() {
+  return [
+    CompareRow('Состояние', (ad) {
+      final fromDesc = _parseSpecLine(ad, 'Состояние');
+      if (fromDesc.isNotEmpty) return fromDesc;
+      final raw = '${ad['condition'] ?? ''}'.trim();
+      return raw;
+    }),
+  ];
+}
+
 List<CompareRow> _servicesDetailRows(String cat, String sub) {
   const labels = [
     'Вид услуги',
@@ -596,6 +608,12 @@ List<CompareRow> _motoVehicleDetailRows() {
   ];
 }
 
+List<String> _pathSlugsFromAd(Map<String, dynamic> ad) {
+  final raw = ad['subcategory_path_slugs'];
+  if (raw is! List) return const [];
+  return raw.map((e) => '$e'.trim()).where((s) => s.isNotEmpty).toList();
+}
+
 /// Строки блока «Характеристика» на странице объявления (без цены и города).
 List<({String label, String value})> getAdDetailSpecs(Map<String, dynamic> ad) {
   if (isRealEstatePriceOnlyContext(
@@ -647,11 +665,20 @@ List<({String label, String value})> getAdDetailSpecs(Map<String, dynamic> ad) {
   } else if (isClothingSimpleBoardContext(cat, sub) ||
       isClothingAccessoryBoardContext(cat, sub)) {
     rows = _clothingConditionOnlyDetailRows();
-  } else if (isPassengerCarContext(cat, sub)) {
+  } else if (isConditionOnlyTransportBoardContext(
+    cat,
+    sub,
+    _pathSlugsFromAd(ad),
+    '${ad['category'] ?? ad['category_name'] ?? ''}',
+    '${ad['subcategory'] ?? ad['subcategory_name'] ?? ''}',
+  )) {
+    // Запчасти / Автосервис / Прицепы: только Состояние (без Год / КПП / Топливо).
+    rows = _partsConditionDetailRows();
+  } else if (isPassengerCarContext(cat, sub, _pathSlugsFromAd(ad))) {
     rows = _passengerCarDetailRows();
-  } else if (isCommercialTransportContext(cat, sub)) {
+  } else if (isCommercialTransportContext(cat, sub, _pathSlugsFromAd(ad))) {
     rows = _commercialVehicleDetailRows();
-  } else if (isMotoTransportContext(cat, sub)) {
+  } else if (isMotoTransportContext(cat, sub, _pathSlugsFromAd(ad))) {
     rows = _motoVehicleDetailRows();
   } else {
     rows = getCompareRows(

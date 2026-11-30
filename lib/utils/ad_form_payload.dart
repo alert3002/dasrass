@@ -2,6 +2,7 @@ import 'ad_field_config.dart';
 import 'catalog_profiles.dart';
 import 'clothing_profiles.dart';
 import 'children_profiles.dart';
+import 'delivery_eligible.dart';
 import 'electronics_profiles.dart';
 import 'home_profiles.dart';
 import 'passenger_car.dart';
@@ -23,6 +24,7 @@ Map<String, String> buildAdCreatePayload({
   required String? tariffId,
   required Map<String, String> dynamicValues,
   required String bodyType,
+  bool hasDelivery = false,
 }) {
   final payload = <String, String>{
     'category': categorySlug,
@@ -36,6 +38,12 @@ Map<String, String> buildAdCreatePayload({
   };
   if (priceType == 'fixed') payload['price'] = price;
   if (tariffId != null && tariffId.isNotEmpty) payload['tariff'] = tariffId;
+  final deliveryOk = isDeliveryEligibleContext(
+    categorySlug,
+    subcategorySlug,
+    subcategoryPath,
+  );
+  payload['has_delivery'] = deliveryOk ? deliveryFormValue(hasDelivery) : '0';
 
   final fromPath = passengerCarBrandModelFromPath(
     subcategoryRoots,

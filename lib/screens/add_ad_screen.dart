@@ -3,8 +3,10 @@ import 'dart:typed_data';
 
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../services/ad_publish_service.dart';
@@ -19,8 +21,10 @@ import '../utils/color_catalog.dart';
 import '../utils/local_video_preview.dart';
 import '../utils/locality_label.dart';
 import '../utils/content_filter.dart';
+import '../utils/delivery_eligible.dart';
 import '../utils/network_error_message.dart';
 import '../utils/passenger_car.dart';
+import '../utils/transfer_ads.dart';
 import '../widgets/add_ad_category_tile.dart';
 import '../widgets/dastrass_mobile_tab_bar.dart';
 import '../widgets/local_video_gallery_sheet.dart';
@@ -125,12 +129,14 @@ class _AddAdScreenState extends State<AddAdScreen> {
   /// Слугҳои каскадии зердаста (мисли `subcategoryPath` дар AddAd.jsx).
   List<String> _subPath = [];
   String _priceType = 'fixed';
+  bool _hasDelivery = false;
   String? _localityId;
   /// Пустая строка = без платного тарифа.
   String _tariffId = '';
   List<String> _colorOptions = [];
   final Map<String, String> _dynamicValues = {};
   String _bodyType = '';
+  bool _showTransfer = false;
 
   final List<({String filename, Uint8List bytes})> _photos = [];
   ({String filename, Uint8List bytes})? _video;
@@ -163,9 +169,18 @@ class _AddAdScreenState extends State<AddAdScreen> {
       _loading = true;
       _loadError = null;
     });
+    // Аввал кэши кӯҳна (суратҳо аз диск) — баъд дар замина навсозӣ.
+    final cached = DastrassApi.instance.peekCachedCategories();
+    if (cached != null && cached.isNotEmpty && mounted) {
+      setState(() {
+        _categories = cached;
+        _loading = false;
+      });
+    }
     try {
       final api = DastrassApi.instance;
-      final cats = await api.categories();
+      // Аз API/админка (icon_url) — кэш нав мешавад агар дар сервер иваз шуда бошад.
+      final cats = await api.categories(forceRefresh: true);
       final ts = await api.tariffs();
       List<Map<String, dynamic>> loc = [];
       try {
@@ -181,11 +196,14 @@ class _AddAdScreenState extends State<AddAdScreen> {
         _localities = loc;
         _colorOptions = ColorCatalog.instance.optionLabels;
         _loading = false;
+        _loadError = null;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _loadError = friendlyErrorMessage(e);
+        if (_categories.isEmpty) {
+          _loadError = friendlyErrorMessage(e);
+        }
         _loading = false;
       });
     }
@@ -568,6 +586,7 @@ class _AddAdScreenState extends State<AddAdScreen> {
       tariffId: _tariffId.isEmpty ? null : _tariffId,
       dynamicValues: Map<String, String>.from(_dynamicValues),
       bodyType: _bodyType,
+      hasDelivery: _hasDelivery,
     );
     final photos = _photos
         .map((e) => (bytes: e.bytes, filename: e.filename))
@@ -584,7 +603,21 @@ class _AddAdScreenState extends State<AddAdScreen> {
     );
   }
 
+  Future<void> _openTransferWhatsApp() async {
+    final uri = Uri.parse(transferAdsWhatsAppUrl);
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось открыть WhatsApp')),
+      );
+    }
+  }
+
   void _onAddAdSystemBack() {
+    if (_showTransfer) {
+      setState(() => _showTransfer = false);
+      return;
+    }
     if (_saving) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -656,7 +689,9 @@ class _AddAdScreenState extends State<AddAdScreen> {
       child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, kTabScrollBottomPadding),
       children: [
-        if (_categorySlug == null) ...[
+        if (_showTransfer) ...[
+          _buildTransferStep(theme, onBg, muted),
+        ] else if (_categorySlug == null) ...[
           _buildCategoryStepHead(theme, onBg, muted),
           const SizedBox(height: 16),
           if (_loading)
@@ -670,8 +705,11 @@ class _AddAdScreenState extends State<AddAdScreen> {
                 style: TextStyle(color: muted),
               ),
             )
-          else
+          else ...[
             _buildCategoryGrid(),
+            const SizedBox(height: 20),
+            _buildTransferEntryButton(theme, onBg, muted),
+          ],
         ] else ...[
           DecoratedBox(
             decoration: BoxDecoration(
@@ -813,6 +851,131 @@ class _AddAdScreenState extends State<AddAdScreen> {
     );
   }
 
+  Widget _buildTransferEntryButton(ThemeData theme, Color onBg, Color muted) {
+    final light = theme.brightness == Brightness.light;
+    final bg = light ? const Color(0xFFEBEBEB).withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.08);
+    final border = light ? const Color(0xFFD8DCE3) : Colors.white.withValues(alpha: 0.12);
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: () => setState(() => _showTransfer = true),
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: border),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.arrow_downward_rounded, size: 18, color: onBg.withValues(alpha: 0.75)),
+                  const SizedBox(width: 8),
+                  Text(
+                    transferAdsTitle,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: onBg.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTransferStep(ThemeData theme, Color onBg, Color muted) {
+    final light = theme.brightness == Brightness.light;
+    final btnBg = light ? const Color(0xFFEBEBEB).withValues(alpha: 0.9) : Colors.white.withValues(alpha: 0.1);
+    final btnBorder = light ? const Color(0xFFD8DCE3) : Colors.white.withValues(alpha: 0.14);
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  onPressed: () => setState(() => _showTransfer = false),
+                  icon: Icon(Icons.arrow_back_rounded, color: onBg),
+                  tooltip: 'Назад',
+                ),
+                Expanded(
+                  child: Text(
+                    transferAdsTitle,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                      color: onBg,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 48),
+              ],
+            ),
+            const SizedBox(height: 28),
+            Text(
+              transferAdsBody,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                height: 1.45,
+                fontWeight: FontWeight.w600,
+                color: onBg.withValues(alpha: 0.88),
+              ),
+            ),
+            const SizedBox(height: 28),
+            Material(
+              color: btnBg,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                onTap: _openTransferWhatsApp,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: btnBorder),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const FaIcon(FontAwesomeIcons.whatsapp, color: Color(0xFF25D366), size: 28),
+                      const SizedBox(width: 12),
+                      Text(
+                        'WhatsApp',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                          color: onBg,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _refreshColorOptions() async {
     await ColorCatalog.instance.ensureLoaded();
     if (!mounted) return;
@@ -827,6 +990,7 @@ class _AddAdScreenState extends State<AddAdScreen> {
     setState(() {
       _categorySlug = slug;
       _subPath = [];
+      _hasDelivery = false;
       _clearDynamicValues();
     });
   }
@@ -1267,6 +1431,41 @@ class _AddAdScreenState extends State<AddAdScreen> {
                         child: const Text('Указать цену'),
                       ),
                     ),
+                  if (isDeliveryEligibleContext(
+                    _categorySlug,
+                    _leafSubcategorySlug,
+                    _subPath,
+                  )) ...[
+                    const SizedBox(height: 16),
+                    Text('Доставка', style: TextStyle(fontWeight: FontWeight.w600, color: onBg)),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: RadioListTile<bool>(
+                            value: true,
+                            groupValue: _hasDelivery,
+                            onChanged: (v) => setState(() => _hasDelivery = v ?? false),
+                            title: Text('есть', style: TextStyle(color: onBg, fontWeight: FontWeight.w500)),
+                            contentPadding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            dense: true,
+                          ),
+                        ),
+                        Expanded(
+                          child: RadioListTile<bool>(
+                            value: false,
+                            groupValue: _hasDelivery,
+                            onChanged: (v) => setState(() => _hasDelivery = v ?? false),
+                            title: Text('нет', style: TextStyle(color: onBg, fontWeight: FontWeight.w500)),
+                            contentPadding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            dense: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   Text('Место / район *', style: TextStyle(fontWeight: FontWeight.w600, color: onBg)),
                   const SizedBox(height: 6),

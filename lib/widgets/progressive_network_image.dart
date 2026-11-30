@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../utils/ad_format.dart';
+import '../utils/image_quality.dart';
 import 'ad_no_photo_placeholder.dart';
 import 'shimmer_skeleton.dart';
 
@@ -45,48 +46,6 @@ class AdImagePrefetch {
   }
 }
 
-int _cacheWidthFor(BuildContext context, double? logicalWidth, {int fallback = 320}) {
-  final dpr = MediaQuery.devicePixelRatioOf(context);
-  if (logicalWidth != null && logicalWidth.isFinite && logicalWidth > 0) {
-    return (logicalWidth * dpr).round().clamp(96, 1600);
-  }
-  return (fallback * dpr).round().clamp(96, 1600);
-}
-
-/// Шиммер то дами кушода шудани расм (мисли расми skeleton).
-class ImageLoadingPlaceholder extends StatelessWidget {
-  const ImageLoadingPlaceholder({
-    super.key,
-    this.width,
-    this.height,
-    this.borderRadius,
-    this.light = false,
-  });
-
-  final double? width;
-  final double? height;
-  final BorderRadius? borderRadius;
-  final bool light;
-
-  @override
-  Widget build(BuildContext context) {
-    final r = borderRadius;
-    final radius = r == null
-        ? 0.0
-        : (r.topLeft.x + r.topRight.x + r.bottomLeft.x + r.bottomRight.x) / 4;
-
-    return SizedBox(
-      width: width,
-      height: height,
-      child: ShimmerBox(
-        width: width,
-        height: height,
-        borderRadius: radius,
-      ),
-    );
-  }
-}
-
 /// Сначала превью (из кэша/быстрый decode), затем полное качество с fade.
 class ProgressiveNetworkImage extends StatelessWidget {
   const ProgressiveNetworkImage({
@@ -124,8 +83,10 @@ class ProgressiveNetworkImage extends StatelessWidget {
       return errorWidget ?? const SizedBox.shrink();
     }
 
-    final previewW = previewCacheWidth ?? _cacheWidthFor(context, width);
-    final loading = placeholder ?? ImageLoadingPlaceholder(width: width, height: height);
+    final previewW =
+        previewCacheWidth ?? imageMemCacheForWidth(context, width, scale: 1.15);
+    final loading =
+        placeholder ?? ImageLoadingPlaceholder(width: width, height: height);
     final onError = errorWidget ?? loading;
 
     Widget image({
@@ -141,6 +102,7 @@ class ProgressiveNetworkImage extends StatelessWidget {
         height: height,
         alignment: alignment,
         memCacheWidth: memCacheWidth,
+        filterQuality: FilterQuality.high,
         fadeInDuration: fadeIn,
         fadeOutDuration: Duration.zero,
         placeholder: placeholderBuilder,
@@ -148,7 +110,8 @@ class ProgressiveNetworkImage extends StatelessWidget {
       );
     }
 
-    final useProgressive = progressive && (fullCacheWidth == null || fullCacheWidth != previewW);
+    final useProgressive =
+        progressive && (fullCacheWidth == null || fullCacheWidth != previewW);
 
     final content = useProgressive
         ? Stack(
@@ -162,6 +125,7 @@ class ProgressiveNetworkImage extends StatelessWidget {
                 errorBuilder: (_, __, ___) => onError,
               ),
               image(
+                // null = full source resolution (gallery / hero).
                 memCacheWidth: fullCacheWidth,
                 fadeIn: fadeInDuration,
                 placeholderBuilder: (_, __) => const SizedBox.shrink(),
@@ -180,6 +144,40 @@ class ProgressiveNetworkImage extends StatelessWidget {
       return ClipRRect(borderRadius: borderRadius!, child: content);
     }
     return content;
+  }
+}
+
+/// Шиммер то дами кушода шудани расм (мисли расми skeleton).
+class ImageLoadingPlaceholder extends StatelessWidget {
+  const ImageLoadingPlaceholder({
+    super.key,
+    this.width,
+    this.height,
+    this.borderRadius,
+    this.light = false,
+  });
+
+  final double? width;
+  final double? height;
+  final BorderRadius? borderRadius;
+  final bool light;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = borderRadius;
+    final radius = r == null
+        ? 0.0
+        : (r.topLeft.x + r.topRight.x + r.bottomLeft.x + r.bottomRight.x) / 4;
+
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ShimmerBox(
+        width: width,
+        height: height,
+        borderRadius: radius,
+      ),
+    );
   }
 }
 
@@ -206,12 +204,20 @@ class AdListingImage extends StatelessWidget {
       return const AdNoPhotoPlaceholder.expand();
     }
 
+    // Half-screen card ≈ screen/2; extra scale for BoxFit.cover.
+    final cacheW = imageMemCacheForWidth(
+      context,
+      width ?? MediaQuery.sizeOf(context).width * 0.5,
+      scale: 1.5,
+    );
+
     return ProgressiveNetworkImage(
       imageUrl: imageUrl,
       fit: fit,
       width: width,
       height: height,
       borderRadius: borderRadius,
+      previewCacheWidth: cacheW,
       placeholder: ImageLoadingPlaceholder(
         width: width,
         height: height,
@@ -243,7 +249,7 @@ class AdGalleryImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final previewW = _cacheWidthFor(context, width, fallback: 400);
+    final previewW = imageMemCacheForWidth(context, width, scale: 1.0);
 
     return ColoredBox(
       color: backgroundColor ?? Colors.transparent,

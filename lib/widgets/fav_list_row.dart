@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../services/compare_store.dart';
 import '../services/favorites_service.dart';
 import '../utils/ad_format.dart';
+import '../utils/image_quality.dart';
 import '../utils/locality_label.dart';
 import '../utils/time_ago.dart';
 import '../theme/app_theme.dart';
@@ -92,7 +93,7 @@ class _FavListRowState extends State<FavListRow> {
                         width: 96,
                         height: 96,
                         borderRadius: BorderRadius.circular(10),
-                        memCacheWidth: 256,
+                        memCacheWidth: imageMemCachePixels(context, 96, scale: 2.0),
                       ),
                     ),
                   ),

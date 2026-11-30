@@ -7,6 +7,7 @@ import '../services/favorites_service.dart';
 import '../services/favorites_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
+import '../utils/delivery_eligible.dart';
 import '../utils/locality_label.dart';
 import '../utils/time_ago.dart';
 import 'ad_listing_layout.dart';
@@ -82,8 +83,8 @@ class _DastrassAdListingCardState extends State<DastrassAdListingCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
-    final dark = theme.brightness == Brightness.dark;
-    final cardBg = dark ? AppColors.cardDark : Colors.white;
+    // Фон бо scaffold якхела — блоки матн аз саҳифа «ҷудо» намешавад.
+    final cardBg = theme.scaffoldBackgroundColor;
     final titleCol = Theme.of(context).colorScheme.onSurface;
     final muted = Theme.of(context).hintColor;
 
@@ -113,54 +114,57 @@ class _DastrassAdListingCardState extends State<DastrassAdListingCard> {
         children: [
           SizedBox(
             height: widget.mediaHeight,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                GestureDetector(
-                  onTap: _openAd,
-                  child: img.isNotEmpty
-                      ? AdListingImage(
-                          imageUrl: img,
-                          width: double.infinity,
-                          height: double.infinity,
-                        )
-                      : const AdNoPhotoPlaceholder.expand(),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: _AdCircleBtn(
-                    onTap: _favBusy ? null : _onFavorite,
-                    child: Icon(
-                      Icons.favorite_rounded,
-                      size: 22,
-                      color: fav ? AppColors.primary : const Color(0xFF6C757D),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    onTap: _openAd,
+                    child: img.isNotEmpty
+                        ? AdListingImage(
+                            imageUrl: img,
+                            width: double.infinity,
+                            height: double.infinity,
+                          )
+                        : const AdNoPhotoPlaceholder.expand(),
+                  ),
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: _AdCircleBtn(
+                      onTap: _favBusy ? null : _onFavorite,
+                      child: Icon(
+                        Icons.favorite_rounded,
+                        size: 22,
+                        color: fav ? AppColors.primary : const Color(0xFF6C757D),
+                      ),
                     ),
                   ),
-                ),
-                if (isTop)
-                  Positioned(
-                    left: 8,
-                    bottom: 8,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        child: Text(
-                          '✓ ТОП',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                  if (isTop)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          child: Text(
+                            '✓ ТОП',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           SizedBox(
@@ -178,21 +182,17 @@ class _DastrassAdListingCardState extends State<DastrassAdListingCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      height: AdListingCardLayout.titleBlockHeight,
-                      child: Align(
-                        alignment: Alignment.topLeft,
-                        child: Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            height: 1.25,
-                            color: titleCol,
-                          ),
-                        ),
+                    // Баландии унвон табиӣ (1–2 сатр): нарх боло мечаспад;
+                    // ҷойи холӣ — Spacer аз поён (зери сана).
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        height: 1.25,
+                        color: titleCol,
                       ),
                     ),
                     const SizedBox(height: AdListingCardLayout.gapAfterTitle),
@@ -233,20 +233,28 @@ class _DastrassAdListingCardState extends State<DastrassAdListingCard> {
                     const SizedBox(height: AdListingCardLayout.gapAfterLocation),
                     SizedBox(
                       height: AdListingCardLayout.timeBlockHeight,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          timeAgo.isNotEmpty ? timeAgo : ' ',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: muted,
-                            fontSize: 11,
-                            height: 1.25,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              timeAgo.isNotEmpty ? timeAgo : ' ',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: muted,
+                                fontSize: 11,
+                                height: 1.25,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (adHasDelivery(_a)) ...[
+                            const SizedBox(width: 4),
+                            const _DeliveryBadge(),
+                          ],
+                        ],
                       ),
                     ),
+                    const Spacer(),
                   ],
                 ),
               ),
@@ -278,6 +286,40 @@ class _AdCircleBtn extends StatelessWidget {
           width: 32,
           height: 32,
           child: Center(child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeliveryBadge extends StatelessWidget {
+  const _DeliveryBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.local_shipping_rounded, size: 11, color: AppColors.primary),
+            SizedBox(width: 3),
+            Text(
+              'Доставка',
+              style: TextStyle(
+                color: AppColors.primary,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                height: 1.1,
+              ),
+            ),
+          ],
         ),
       ),
     );

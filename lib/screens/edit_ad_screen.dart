@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../services/auth_service.dart';
 import '../services/dastrass_api.dart';
 import '../theme/app_theme.dart';
+import '../utils/delivery_eligible.dart';
 import '../utils/locality_label.dart';
 import '../utils/network_error_message.dart';
 
@@ -85,6 +86,7 @@ class _EditAdScreenState extends State<EditAdScreen> {
   String? _loadError;
 
   String _priceType = 'fixed';
+  bool _hasDelivery = false;
   String? _localityId;
   String _fuel = 'diesel';
   String _transmission = 'manual';
@@ -157,6 +159,7 @@ class _EditAdScreenState extends State<EditAdScreen> {
         _phoneCtrl.text = '${ad['phone'] ?? ''}'.trim();
         _descCtrl.text = '${ad['description'] ?? ''}'.trim();
         _priceType = priceType;
+        _hasDelivery = adHasDelivery(ad);
         if (priceType == 'fixed') {
           _priceCtrl.text = priceNum == 0 ? '' : _stripTrailingZeros(priceNum);
         } else {
@@ -257,9 +260,15 @@ class _EditAdScreenState extends State<EditAdScreen> {
     }
     setState(() => _saving = true);
     try {
+      final cat = '${_ad?['category_slug'] ?? ''}';
+      final sub = '${_ad?['subcategory_slug'] ?? ''}';
+      final path = (_ad?['subcategory_path_slugs'] is List)
+          ? (_ad!['subcategory_path_slugs'] as List).map((e) => '$e').toList()
+          : const <String>[];
+      final deliveryOk = isDeliveryEligibleContext(cat, sub, path);
       final fields = <String, String>{
-        'category': '${_ad?['category_slug'] ?? ''}',
-        'subcategory': '${_ad?['subcategory_slug'] ?? ''}',
+        'category': cat,
+        'subcategory': sub,
         'title': _titleCtrl.text.trim(),
         'brand': _brandCtrl.text.trim(),
         'model': _modelCtrl.text.trim(),
@@ -274,6 +283,7 @@ class _EditAdScreenState extends State<EditAdScreen> {
         'city': _localityId!,
         'currency': 'TJS',
         'priceType': _priceType,
+        'has_delivery': deliveryOk ? deliveryFormValue(_hasDelivery) : '0',
         if (_priceType == 'fixed') 'price': _priceCtrl.text.trim(),
       };
       await DastrassApi.instance.updateAd(id: widget.adId, fields: fields);
@@ -571,6 +581,47 @@ class _EditAdScreenState extends State<EditAdScreen> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (isDeliveryEligibleContext(
+              '${_ad?['category_slug'] ?? ''}',
+              '${_ad?['subcategory_slug'] ?? ''}',
+              (_ad?['subcategory_path_slugs'] is List)
+                  ? (_ad!['subcategory_path_slugs'] as List).map((e) => '$e').toList()
+                  : const <String>[],
+            )) ...[
+              const SizedBox(height: 16),
+              Text('Доставка', style: TextStyle(fontWeight: FontWeight.w600, color: onBg)),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: RadioListTile<bool>(
+                      value: true,
+                      groupValue: _hasDelivery,
+                      onChanged: _saving
+                          ? null
+                          : (v) => setState(() => _hasDelivery = v ?? false),
+                      title: Text('есть', style: TextStyle(color: onBg, fontWeight: FontWeight.w500)),
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      dense: true,
+                    ),
+                  ),
+                  Expanded(
+                    child: RadioListTile<bool>(
+                      value: false,
+                      groupValue: _hasDelivery,
+                      onChanged: _saving
+                          ? null
+                          : (v) => setState(() => _hasDelivery = v ?? false),
+                      title: Text('нет', style: TextStyle(color: onBg, fontWeight: FontWeight.w500)),
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      dense: true,
                     ),
                   ),
                 ],

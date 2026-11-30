@@ -6,6 +6,7 @@ import '../services/dastrass_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
 import '../utils/compare_fields.dart';
+import '../utils/image_quality.dart';
 import 'ad_no_photo_placeholder.dart';
 
 /// Вкладка «Сравнение» — мисли [frontend/src/components/ComparePanel.jsx].
@@ -337,7 +338,8 @@ class _CompareBoardState extends State<_CompareBoard> {
                               imageUrl: img,
                               width: m.photoSize,
                               height: m.photoSize,
-                              memCacheWidth: 320,
+                              memCacheWidth:
+                                  imageMemCachePixels(context, m.photoSize, scale: 2.0),
                             )
                           : _placeholder(m.photoSize),
                     ),

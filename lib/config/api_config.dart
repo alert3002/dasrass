@@ -76,4 +76,10 @@ class ApiConfig {
     final adId = '$id'.trim();
     return '$publicSiteOrigin/ads/$adId';
   }
+
+  /// Страница соглашения / политики на сайте.
+  static String legalPageUrl(String slug) {
+    final s = slug.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+    return '$publicSiteOrigin/$s';
+  }
 }

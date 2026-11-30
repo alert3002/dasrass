@@ -27,15 +27,15 @@ class SplashScreen extends StatelessWidget {
               children: [
                 Image.asset(
                   _logoAsset,
-                  width: 168,
-                  height: 168,
-                  fit: BoxFit.contain,
+                  width: 148,
+                  height: 148,
+                  fit: BoxFit.cover,
                   filterQuality: FilterQuality.high,
                   errorBuilder: (_, _, _) => Image.asset(
                     'assets/images/logo1.png',
-                    width: 168,
-                    height: 168,
-                    fit: BoxFit.contain,
+                    width: 148,
+                    height: 148,
+                    fit: BoxFit.cover,
                   ),
                 ),
                 if (pct != null) ...[

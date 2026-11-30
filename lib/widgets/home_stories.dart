@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/dastrass_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_format.dart';
+import '../utils/image_quality.dart';
 
 const _storyDuration = Duration(seconds: 12);
 const _storyRingColor = Color(0xFFF1117E);
@@ -136,7 +137,8 @@ class _HomeStoriesState extends State<HomeStories> {
                 fit: BoxFit.cover,
                 width: innerSize,
                 height: innerSize,
-                memCacheWidth: (innerSize * 2.5).round(),
+                memCacheWidth: imageMemCachePixels(context, innerSize, scale: 2.0),
+                filterQuality: FilterQuality.high,
                 errorWidget: (_, __, ___) => _thumbFallback(iconSize),
                 placeholder: (_, __) => _thumbFallback(iconSize),
               )
@@ -393,7 +395,16 @@ class _StoryViewerPageState extends State<_StoryViewerPage> {
                     fit: StackFit.expand,
                     children: [
                       if (img.isNotEmpty)
-                        CachedNetworkImage(imageUrl: img, fit: BoxFit.contain)
+                        CachedNetworkImage(
+                          imageUrl: img,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.high,
+                          memCacheWidth: imageMemCacheForWidth(
+                            context,
+                            MediaQuery.sizeOf(context).width,
+                            scale: 1.5,
+                          ),
+                        )
                       else
                         const Center(
                           child: Icon(Icons.image_not_supported, color: Colors.white38, size: 48),

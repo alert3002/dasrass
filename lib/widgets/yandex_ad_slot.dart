@@ -23,6 +23,8 @@ class YandexAdSlot extends StatefulWidget {
     this.margin = EdgeInsets.zero,
     this.decorate = true,
     this.inlineMaxHeight,
+    this.fitCreativeHeight = false,
+    this.fillSlot = false,
     this.onFailed,
     this.onLoaded,
   });
@@ -30,7 +32,7 @@ class YandexAdSlot extends StatefulWidget {
   /// ID блока РСЯ. По умолчанию — плитка в списке объявлений.
   final String? unitId;
 
-  /// Точная высота блока: ячейка сетки или страница слайдера.
+  /// Точная / макс. высота блока: ячейка сетки или страница слайдера.
   /// Без неё блок сам подстраивается под высоту креатива.
   final double? height;
 
@@ -49,6 +51,13 @@ class YandexAdSlot extends StatefulWidget {
   /// Макс. высота inline-баннера (главная). Без [height] — для BannerAdSize.inline.
   final double? inlineMaxHeight;
 
+  /// Пас аз load ба баландии креатив фишурда шавад (ҷои холии сафед нест).
+  final bool fitCreativeHeight;
+
+  /// Слот андозаи додашударо нигоҳ медорад (слайдер / 2 карточка)
+  /// ва креативро дар марказ ҷой медиҳад — ба борикӣ фишурда намешавад.
+  final bool fillSlot;
+
   final VoidCallback? onFailed;
   final VoidCallback? onLoaded;
 
@@ -59,13 +68,24 @@ class YandexAdSlot extends StatefulWidget {
 class _YandexAdSlotState extends State<YandexAdSlot> {
   BannerAd? _banner;
   StreamSubscription<BannerAdLoadState>? _stateSub;
+  Timer? _timeout;
   bool _loaded = false;
   bool _failed = false;
+  bool _starting = false;
+  int _loadAttempt = 0;
   int? _requestedWidth;
   double? _creativeHeight;
 
+  /// Макс. баландии дархост — то баландии слот (слайдер / қатори 2 карточка).
+  static int _yandexMaxHeight(BuildContext context, double requested) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    final cap = (screenH * 0.42).floor().clamp(120, 420);
+    return requested.round().clamp(50, cap);
+  }
+
   @override
   void dispose() {
+    _timeout?.cancel();
     _stateSub?.cancel();
     _banner?.destroy();
     super.dispose();
@@ -73,56 +93,107 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
 
   void _markFailed() {
     if (_failed) return;
+    _timeout?.cancel();
+    _starting = false;
     setState(() => _failed = true);
     widget.onFailed?.call();
   }
 
+  void _destroyBanner() {
+    _timeout?.cancel();
+    _stateSub?.cancel();
+    _stateSub = null;
+    _banner?.destroy();
+    _banner = null;
+  }
+
   Future<void> _createAndLoad(int width, double maxHeightPx) async {
+    if (_failed || _starting || _loaded) return;
     final unitId = widget.unitId ?? YandexAdsConfig.listUnitId;
     if (unitId.isEmpty) {
       _markFailed();
       return;
     }
 
+    _starting = true;
     _requestedWidth = width;
-    final maxHeight = maxHeightPx.round();
+    final maxHeight = _yandexMaxHeight(context, maxHeightPx);
+    // ignore: avoid_print
+    print('YandexAds: load unit=$unitId ${width}x$maxHeight try=$_loadAttempt');
+
+    _destroyBanner();
     final banner = BannerAd(
       adSize: BannerAdSize.inline(
         width: width,
-        maxHeight: maxHeight < 60 ? 60 : maxHeight,
+        maxHeight: maxHeight,
       ),
     );
 
     _stateSub = banner.loadStateStream.listen((state) {
-      if (!mounted) return;
+      if (!mounted || _failed) return;
       if (state is BannerAdLoadStateLoaded) {
+        _timeout?.cancel();
+        _starting = false;
         setState(() {
           _loaded = true;
           _creativeHeight = state.height.toDouble();
         });
         widget.onLoaded?.call();
       } else if (state is BannerAdLoadStateError) {
-        // Причина отказа видна в logcat/консоли — без неё «рекламы нет»
-        // не отличить от неверного unit id или бана площадки.
-        debugPrint('YandexAds: ${state.error}');
-        _markFailed();
+        // ignore: avoid_print
+        print('YandexAds: error unit=$unitId ${state.error}');
+        unawaited(_onLoadError(unitId, width, maxHeightPx));
       }
     });
 
     _banner = banner;
+    _timeout?.cancel();
+    _timeout = Timer(const Duration(seconds: 12), () {
+      if (!mounted || _loaded || _failed) return;
+      // ignore: avoid_print
+      print('YandexAds: timeout unit=$unitId');
+      unawaited(_onLoadError(unitId, width, maxHeightPx));
+    });
+
     try {
-      // На iOS без ответа на ATT рекламная сеть не получит IDFA.
       await AppTracking.requestIfNeeded();
-      if (!mounted) return;
+      if (!mounted || _failed) return;
       await banner.load(AdRequest(adUnitId: unitId));
     } catch (e) {
-      debugPrint('YandexAds: load failed for $unitId — $e');
-      if (mounted) _markFailed();
+      // ignore: avoid_print
+      print('YandexAds: exception unit=$unitId $e');
+      await _onLoadError(unitId, width, maxHeightPx);
       return;
     }
-    // Платформенное view создаётся внутри load(); без перерисовки AdWidget
-    // останется с пустым child и загрузка не стартует.
     if (mounted) setState(() {});
+  }
+
+  Future<void> _onLoadError(
+    String unitId,
+    int width,
+    double maxHeightPx,
+  ) async {
+    if (!mounted || _failed || _loaded) return;
+    if (_loadAttempt < 1) {
+      _loadAttempt++;
+      _starting = false;
+      _destroyBanner();
+      if (mounted) setState(() {});
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted || _failed || _loaded) return;
+      await _createAndLoad(width, maxHeightPx);
+      return;
+    }
+    _destroyBanner();
+    _markFailed();
+  }
+
+  Widget _wrapAd(Widget ad, {required bool clip}) {
+    if (!clip) return ad;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.borderRadius),
+      child: ad,
+    );
   }
 
   @override
@@ -142,23 +213,28 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
             widget.inlineMaxHeight ??
             (constraints.maxHeight.isFinite && constraints.maxHeight > 0
                 ? constraints.maxHeight
-                : MediaQuery.sizeOf(context).height * 0.45);
+                : MediaQuery.sizeOf(context).height * 0.35);
 
-        if (_banner == null) {
+        if (_banner == null && !_starting && !_loaded && !_failed) {
           scheduleMicrotask(() {
-            if (mounted && _banner == null) _createAndLoad(width, maxHeightPx);
+            if (mounted &&
+                _banner == null &&
+                !_starting &&
+                !_loaded &&
+                !_failed) {
+              _createAndLoad(width, maxHeightPx);
+            }
           });
-        } else if (_requestedWidth != null && _requestedWidth != width) {
-          // Поворот экрана или смена раскладки — прежний размер уже не подходит.
+        } else if (_loaded &&
+            _requestedWidth != null &&
+            (width - _requestedWidth!).abs() > 24) {
           scheduleMicrotask(() {
-            if (!mounted) return;
-            _stateSub?.cancel();
-            _banner?.destroy();
-            setState(() {
-              _banner = null;
-              _loaded = false;
-              _creativeHeight = null;
-            });
+            if (!mounted || _failed) return;
+            _loaded = false;
+            _loadAttempt = 0;
+            _starting = false;
+            _destroyBanner();
+            setState(() => _creativeHeight = null);
           });
         }
 
@@ -170,30 +246,53 @@ class _YandexAdSlotState extends State<YandexAdSlot> {
         if (banner != null) {
           ad = AdWidget(bannerAd: banner);
           if (widget.decorate) {
-            ad = ClipRRect(
-              borderRadius: BorderRadius.circular(widget.borderRadius),
-              child: ad,
-            );
+            ad = _wrapAd(ad, clip: true);
           }
         }
 
-        // Точный размер задан родителем: отдаём платформенному view всю клетку,
-        // раскладку внутри делает сам SDK. Сверху до загрузки лежит заглушка —
-        // визуально это обычная карточка.
         if (widget.height != null) {
+          final maxH = widget.height!;
+          final keepSlot = widget.fillSlot || !widget.fitCreativeHeight;
+          final boxH = !keepSlot &&
+                  _loaded &&
+                  _creativeHeight != null &&
+                  _creativeHeight! > 0
+              ? _creativeHeight!.clamp(50.0, maxH)
+              : maxH;
+
+          Widget? placedAd = ad;
+          if (placedAd != null && widget.fillSlot && _loaded) {
+            // Креативро дар слоти калон марказ мекунем (слайдер / 2 карточка).
+            placedAd = Center(
+              child: SizedBox(
+                width: double.infinity,
+                height: (_creativeHeight ?? boxH).clamp(50.0, boxH),
+                child: placedAd,
+              ),
+            );
+          }
+
           return SizedBox(
-            height: widget.height,
+            height: boxH,
+            width: double.infinity,
             child: Stack(
               fit: StackFit.expand,
+              alignment: Alignment.center,
               children: [
                 if (widget.decorate)
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: surface,
-                      borderRadius: BorderRadius.circular(widget.borderRadius),
+                      borderRadius:
+                          BorderRadius.circular(widget.borderRadius),
                     ),
                   ),
-                if (ad != null) SizedBox.expand(child: ad),
+                if (placedAd != null)
+                  Positioned.fill(
+                    child: widget.decorate
+                        ? _wrapAd(placedAd, clip: true)
+                        : placedAd,
+                  ),
                 if (!_loaded && widget.placeholder != null)
                   widget.placeholder!,
               ],

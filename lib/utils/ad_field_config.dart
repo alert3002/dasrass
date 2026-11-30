@@ -624,7 +624,16 @@ List<AdDynamicField> _getDynamicFieldsRaw(
       ], section: AdFieldSection.characteristics),
     ];
   }
-  if (partsOnly || simpleTransport || realEstatePriceOnly) return const [];
+  // Запчасти: только Состояние. Автосервис/прицепы/недвижимость price-only — без блока.
+  if (partsOnly) {
+    return [
+      AdDynamicField.select('condition', 'Состояние', true, const [
+        'Новый',
+        'Б/у',
+      ], section: AdFieldSection.characteristics),
+    ];
+  }
+  if (simpleTransport || realEstatePriceOnly) return const [];
 
   if (passenger) {
     final pFields = _passengerCarFields(colorOptions);
