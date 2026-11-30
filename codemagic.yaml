@@ -39,18 +39,17 @@ workflows:
         API_BASE: https://api.dasrass.com/api
         APP_STORE_APPLE_ID: 6783342154
     scripts:
-      - name: Disable Swift Package Manager
-        script: |
-          # YandexMobileAds/AppMetrica + Flutter SPM → Duplicate ExtractAppIntentsMetadata.
-          # Танҳо CocoaPods (Podfile бо static linkage).
-          flutter config --no-enable-swift-package-manager
       - name: Flutter packages
-        script: flutter pub get
+        script: |
+          # pubspec.yaml: enable-swift-package-manager: false (лозим барои Yandex/AppMetrica)
+          flutter config --no-enable-swift-package-manager
+          flutter clean
+          flutter pub get
       - name: Pod install
         script: |
-          # Podfile лежит в репозитории (статическая линковка для Yandex Ads).
-          # --repo-update нужен, чтобы подтянуть спеки YandexMobileAds.
-          cd ios && pod install --repo-update
+          cd ios
+          rm -rf Pods Podfile.lock .symlinks Flutter/ephemeral
+          pod install --repo-update
       - name: Set build number from App Store Connect
         script: |
           # TestFlight + App Store — кадоми калонтар; вагарна upload бо duplicate CFBundleVersion меафтад
@@ -74,6 +73,7 @@ workflows:
             --build-number=$BUILD_NUM \
             --dart-define=API_BASE=$API_BASE \
             --export-options-plist=/Users/builder/export_options.plist
+          # Агар лог «Adding Swift Package Manager» нишон диҳад — pubspec config кор накардааст.
     artifacts:
       - build/ios/ipa/*.ipa
     publishing:
