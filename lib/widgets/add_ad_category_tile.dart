@@ -20,7 +20,12 @@ class AddAdCategoryTile extends StatelessWidget {
   final VoidCallback onTap;
   final double imageHeight;
 
-  Color _imageBoxBg(BuildContext context) => Colors.transparent;
+  Color _imageBoxBg(BuildContext context) {
+    final light = Theme.of(context).brightness == Brightness.light;
+    return light
+        ? const Color(0xFFEBEBEB).withValues(alpha: 0.68)
+        : Colors.white.withValues(alpha: 0.1);
+  }
 
   @override
   Widget build(BuildContext context) {
