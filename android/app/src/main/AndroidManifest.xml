@@ -3,9 +3,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Камера барои сурат гирифтан; галерея = Android Photo Picker (бе READ_MEDIA_*). -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Google Play: Photo Picker — бе READ_MEDIA_* / READ_EXTERNAL_STORAGE.
-         Плагинҳо (photo_manager ва ғ.) агар merge кунанд — хориҷ мекунем. -->
+
+    <!-- Play policy: Photo Picker — ҳамаи иҷозатҳои васеи медиаро хориҷ. -->
     <uses-permission
         android:name="android.permission.READ_MEDIA_IMAGES"
         tools:node="remove" />
@@ -16,6 +17,12 @@
         android:name="android.permission.READ_MEDIA_AUDIO"
         tools:node="remove" />
     <uses-permission
+        android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_MEDIA_LOCATION"
+        tools:node="remove" />
+    <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         tools:node="remove" />
     <uses-permission
@@ -24,6 +31,7 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:node="remove" />
+
     <application
         android:label="Dasrass"
         android:name=".DastrassApplication"
@@ -32,6 +40,19 @@
         <meta-data
             android:name="io.flutter.embedding.android.EnableImpeller"
             android:value="true" />
+        <!-- Backported Android Photo Picker (API &lt; 33). -->
+        <service
+            android:name="com.google.android.gms.metadata.ModuleDependencies"
+            android:enabled="false"
+            android:exported="false"
+            tools:ignore="MissingClass">
+            <intent-filter>
+                <action android:name="com.google.android.gms.metadata.MODULE_DEPENDENCIES" />
+            </intent-filter>
+            <meta-data
+                android:name="photopicker_activity:0:required"
+                android:value="" />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -66,6 +87,18 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" />
+        </intent>
+        <!-- Photo Picker / gallery intents -->
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="video/*" />
         </intent>
     </queries>
 </manifest>

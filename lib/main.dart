@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:yandex_mobileads/mobile_ads.dart';
 
 import 'app_bootstrap.dart';
@@ -18,8 +22,18 @@ Future<void> _loadFontsInBackground() async {
   ThemeController.instance.refreshAfterFontsLoaded();
 }
 
+void _enableAndroidPhotoPicker() {
+  if (kIsWeb || !Platform.isAndroid) return;
+  final impl = ImagePickerPlatform.instance;
+  if (impl is ImagePickerAndroid) {
+    // API ≤15: Photo Picker (бе READ_MEDIA_*). Play policy.
+    impl.useAndroidPhotoPicker = true;
+  }
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  _enableAndroidPhotoPicker();
   // Edge-to-edge: як inset (SafeArea / футер), бе отступи дукарата дар баъзе телефонҳо.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   // Пеш аз UI — статус/навбар бо ранги приложение.
