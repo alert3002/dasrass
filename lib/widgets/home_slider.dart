@@ -146,7 +146,6 @@ class _HomeSliderState extends State<HomeSlider> {
 
           final cacheW =
               imageMemCachePixels(context, constraints.maxWidth, scale: 1.5);
-          final dark = Theme.of(context).brightness == Brightness.dark;
 
           return ClipRRect(
             borderRadius: BorderRadius.circular(16),
@@ -167,24 +166,19 @@ class _HomeSliderState extends State<HomeSlider> {
                       // Реклама — дар худи саҳифаи PageView (на opacity:0 overlay),
                       // то PlatformView/Yandex боэътимод load шавад.
                       if (_includeAd && i == _slides.length) {
-                        return ColoredBox(
-                          color: dark
-                              ? const Color(0xFF1A2235)
-                              : const Color(0xFFF0F2F5),
-                          child: YandexAdSlot(
-                            key: const ValueKey('home-carousel-ad'),
-                            unitId: YandexAdsConfig.homeBannerUnitId,
+                        return YandexAdSlot(
+                          key: const ValueKey('home-carousel-ad'),
+                          unitId: YandexAdsConfig.homeBannerUnitId,
+                          height: h,
+                          fillSlot: true,
+                          fitCreativeHeight: false,
+                          borderRadius: 0,
+                          decorate: false,
+                          placeholder: ShimmerBox(
                             height: h,
-                            fillSlot: true,
-                            fitCreativeHeight: false,
                             borderRadius: 0,
-                            decorate: false,
-                            placeholder: ShimmerBox(
-                              height: h,
-                              borderRadius: 0,
-                            ),
-                            onFailed: _onAdFailed,
                           ),
+                          onFailed: _onAdFailed,
                         );
                       }
 

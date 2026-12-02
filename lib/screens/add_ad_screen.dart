@@ -27,7 +27,6 @@ import '../utils/passenger_car.dart';
 import '../utils/transfer_ads.dart';
 import '../widgets/add_ad_category_tile.dart';
 import '../widgets/dastrass_mobile_tab_bar.dart';
-import '../widgets/local_video_gallery_sheet.dart';
 
 // --- Дарахти зердастаҳо, мисли [frontend/src/utils/categoryTree.js] ---
 
@@ -449,24 +448,12 @@ class _AddAdScreenState extends State<AddAdScreen> {
   }
 
   Future<void> _pickVideoGallery() async {
-    // Галереяи дохилӣ (photo_manager) — мисли галерея, бе popup-и «Подготовка…»
-    // ва бе DocumentsUI (папкаҳо).
+    // Android Photo Picker / system gallery — бе READ_MEDIA_* (талаби Play Console).
     try {
-      final asset = await showLocalVideoGallerySheet(context);
-      if (!mounted || asset == null) return;
+      final x = await _imagePicker.pickVideo(source: ImageSource.gallery);
+      if (!mounted || x == null) return;
 
       setState(() => _videoImportProgress = 0.02);
-      final file = await asset.file;
-      if (!mounted) return;
-      if (file == null) {
-        setState(() => _videoImportProgress = null);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось открыть видео.')),
-        );
-        return;
-      }
-
-      final x = XFile(file.path);
       final total = await x.length();
       const maxB = 200 * 1024 * 1024;
       if (total > maxB) {
@@ -494,10 +481,7 @@ class _AddAdScreenState extends State<AddAdScreen> {
         return;
       }
 
-      final title = asset.title?.trim();
-      final name = (title != null && title.isNotEmpty)
-          ? title
-          : (x.name.isNotEmpty ? x.name : 'video.mp4');
+      final name = x.name.isNotEmpty ? x.name : 'video.mp4';
       setState(() {
         _video = (filename: name, bytes: b);
         _videoImportProgress = 1;

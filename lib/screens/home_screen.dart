@@ -826,7 +826,8 @@ class _HomeCategoryCell extends StatelessWidget {
     final slug = '${category['slug'] ?? ''}';
     final name = '${category['name'] ?? ''}';
     final iconUrl = normalizeMediaUrl('${category['icon_url'] ?? ''}');
-    final imgBg = light ? const Color(0xFFE9ECEF) : const Color(0xFF1A2235);
+    // Фон прозрачный — сурати категория бе «қуттии хокистарӣ».
+    final imgBg = Colors.transparent;
     final nameColor = light ? const Color(0xFF212529) : Theme.of(context).colorScheme.onSurface;
     final fallbackIcon = categoryIconForSlug(slug);
 

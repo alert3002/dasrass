@@ -85,17 +85,23 @@ mixin _InlineAdSlots<T extends StatefulWidget> on State<T> {
   Widget _adTile(int slot, AdListingGridMetrics m, {required bool fullWidth}) {
     // Пурра = баландии сурати карточка; ним = ҳамон сурат.
     final h = fullWidth ? m.fullWidthAdHeight : m.mediaHeight;
-    return YandexAdSlot(
-      key: ValueKey('listing-ad-$slot'),
-      unitId: YandexAdsConfig.listUnitId,
-      height: h,
-      fitCreativeHeight: false,
-      fillSlot: true,
-      borderRadius: fullWidth ? 16 : 12,
-      placeholder: ShimmerBox(height: h, borderRadius: fullWidth ? 16 : 12),
-      onFailed: () {
-        if (mounted) setState(() => _emptyAdSlots.add(slot));
-      },
+    final radius = fullWidth ? 16.0 : 12.0;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: YandexAdSlot(
+        key: ValueKey('listing-ad-$slot'),
+        unitId: YandexAdsConfig.listUnitId,
+        height: h,
+        // Баландии креатив — бе ҳошияи тира/сафед атрофи баннер.
+        fitCreativeHeight: true,
+        fillSlot: false,
+        decorate: false,
+        borderRadius: radius,
+        placeholder: ShimmerBox(height: h, borderRadius: radius),
+        onFailed: () {
+          if (mounted) setState(() => _emptyAdSlots.add(slot));
+        },
+      ),
     );
   }
 
